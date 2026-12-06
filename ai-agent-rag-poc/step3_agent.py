@@ -25,6 +25,7 @@ Run:  python step3_agent.py "I want a Model 3 on a 60 month loan, credit score 7
 
 import json
 import sys
+import time
 from datetime import date, timedelta
 
 from llm import call_claude, has_api_key, text_of
@@ -292,8 +293,13 @@ def run_tool(name, tool_input):
     return result, isinstance(result, dict) and "error" in result
 
 
-def run_agent(question, messages=None, max_steps=10):
-    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py)."""
+def run_agent(question, messages=None, max_steps=10, trace=None):
+    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py).
+
+    trace = optional list; every tool call is appended to it as a dict (step, tool, input,
+    result, is_error, ms). This is "tracing": in production you'd send it to a log or
+    observability tool to see why an agent answered the way it did and where time went.
+    """
     if messages is None:
         messages = []
     messages.append({"role": "user", "content": question})
@@ -312,7 +318,17 @@ def run_agent(question, messages=None, max_steps=10):
             if block.type != "tool_use":
                 continue
             print(f"[step {step}] LLM calls {block.name}({json.dumps(block.input)})")
+            started = time.perf_counter()
             result, is_error = run_tool(block.name, block.input)
+            if trace is not None:
+                trace.append({
+                    "step": step,
+                    "tool": block.name,
+                    "input": block.input,
+                    "result": result,
+                    "is_error": is_error,
+                    "ms": round((time.perf_counter() - started) * 1000, 2),
+                })
             print(f"         result -> {json.dumps(result)}")
             tool_results.append({
                 "type": "tool_result",

@@ -403,6 +403,30 @@ class TestRunTool(unittest.TestCase):
         self.assertIn("Available models", tool_result["content"])
 
 
+class TestAgentTrace(unittest.TestCase):
+    def test_trace_records_every_tool_call(self):
+        replies = [
+            SimpleNamespace(stop_reason="tool_use", content=[
+                SimpleNamespace(type="tool_use", id="t1", name="get_car_price", input={"model": "Civic"}),
+                SimpleNamespace(type="tool_use", id="t2", name="check_stock", input={"model": "Batmobile"}),
+            ]),
+            SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="done")]),
+        ]
+        trace = []
+        with mock.patch.object(step3_agent, "call_claude", lambda *a, **k: replies.pop(0)), \
+                mock.patch("builtins.print"):
+            run_agent("Civic price and Batmobile stock?", trace=trace)
+        self.assertEqual([(t["step"], t["tool"], t["is_error"]) for t in trace],
+                         [(1, "get_car_price", False), (1, "check_stock", True)])
+        self.assertEqual(trace[0]["result"]["price_usd"], 26000)
+        self.assertTrue(all(t["ms"] >= 0 for t in trace))
+
+    def test_no_trace_by_default(self):
+        reply = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="hi")])
+        with mock.patch.object(step3_agent, "call_claude", lambda *a, **k: reply):
+            self.assertEqual(run_agent("hi"), "hi")
+
+
 class TestAgentLoopLimit(unittest.TestCase):
     def test_agent_stops_after_max_steps(self):
         # A fake LLM that never stops asking for tools must not loop forever
