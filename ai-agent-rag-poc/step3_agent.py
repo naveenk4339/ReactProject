@@ -293,6 +293,20 @@ def run_tool(name, tool_input):
     return result, isinstance(result, dict) and "error" in result
 
 
+def summarize_trace(trace):
+    """Turn a run_agent trace into the numbers you'd put on a dashboard:
+    how many tool calls, how many failed, which tools, the slowest one, total tool time."""
+    slowest = max(trace, key=lambda t: t["ms"], default=None)
+    return {
+        "tool_calls": len(trace),
+        "errors": sum(t["is_error"] for t in trace),
+        "steps": max((t["step"] for t in trace), default=0),
+        "tools_used": sorted({t["tool"] for t in trace}),
+        "slowest_tool": slowest and {"tool": slowest["tool"], "ms": slowest["ms"]},
+        "total_tool_ms": round(sum(t["ms"] for t in trace), 2),
+    }
+
+
 def run_agent(question, messages=None, max_steps=10, trace=None):
     """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py).
 
@@ -360,4 +374,6 @@ if __name__ == "__main__":
         print("\nWith a key, the LLM decides by itself which of these to call and in what order.")
         sys.exit()
 
-    print("\nFINAL ANSWER:\n" + run_agent(question))
+    trace = []
+    print("\nFINAL ANSWER:\n" + run_agent(question, trace=trace))
+    print("\nTRACE SUMMARY:", json.dumps(summarize_trace(trace)))

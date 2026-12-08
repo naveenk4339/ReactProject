@@ -434,6 +434,25 @@ class TestAgentTrace(unittest.TestCase):
         self.assertEqual(trace[0]["result"]["price_usd"], 26000)
         self.assertTrue(all(t["ms"] >= 0 for t in trace))
 
+    def test_summarize_trace(self):
+        trace = [
+            {"step": 1, "tool": "get_car_price", "is_error": False, "ms": 0.5},
+            {"step": 1, "tool": "check_stock", "is_error": True, "ms": 2.0},
+            {"step": 2, "tool": "get_car_price", "is_error": False, "ms": 0.25},
+        ]
+        self.assertEqual(step3_agent.summarize_trace(trace), {
+            "tool_calls": 3,
+            "errors": 1,
+            "steps": 2,
+            "tools_used": ["check_stock", "get_car_price"],
+            "slowest_tool": {"tool": "check_stock", "ms": 2.0},
+            "total_tool_ms": 2.75,
+        })
+
+    def test_summarize_empty_trace(self):
+        summary = step3_agent.summarize_trace([])
+        self.assertEqual((summary["tool_calls"], summary["slowest_tool"], summary["total_tool_ms"]), (0, None, 0))
+
     def test_no_trace_by_default(self):
         reply = SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="hi")])
         with mock.patch.object(step3_agent, "call_claude", lambda *a, **k: reply):
