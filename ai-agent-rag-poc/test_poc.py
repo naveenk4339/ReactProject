@@ -434,6 +434,25 @@ class TestAgentTrace(unittest.TestCase):
         self.assertEqual(trace[0]["result"]["price_usd"], 26000)
         self.assertTrue(all(t["ms"] >= 0 for t in trace))
 
+    def test_identical_tool_calls_run_once(self):
+        call = lambda tid, model: SimpleNamespace(type="tool_use", id=tid, name="get_car_price", input={"model": model})
+        replies = [
+            SimpleNamespace(stop_reason="tool_use", content=[call("t1", "Civic")]),
+            SimpleNamespace(stop_reason="tool_use", content=[call("t2", "Civic"), call("t3", "Camry")]),
+            SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="done")]),
+        ]
+        trace, history = [], []
+        real_run_tool = step3_agent.run_tool
+        with mock.patch.object(step3_agent, "call_claude", lambda *a, **k: replies.pop(0)), \
+                mock.patch.object(step3_agent, "run_tool", side_effect=real_run_tool) as run_tool, \
+                mock.patch("builtins.print"):
+            run_agent("Civic price twice?", messages=history, trace=trace)
+        self.assertEqual(run_tool.call_count, 2)  # Civic once, Camry once
+        self.assertEqual([t["cached"] for t in trace], [False, True, False])
+        # the LLM still gets a result for every call, including the cached one
+        self.assertIn("26000", history[4]["content"][0]["content"])
+        self.assertEqual(step3_agent.summarize_trace(trace)["cache_hits"], 1)
+
     def test_summarize_trace(self):
         trace = [
             {"step": 1, "tool": "get_car_price", "is_error": False, "ms": 0.5},
@@ -443,6 +462,7 @@ class TestAgentTrace(unittest.TestCase):
         self.assertEqual(step3_agent.summarize_trace(trace), {
             "tool_calls": 3,
             "errors": 1,
+            "cache_hits": 0,
             "steps": 2,
             "tools_used": ["check_stock", "get_car_price"],
             "slowest_tool": {"tool": "check_stock", "ms": 2.0},

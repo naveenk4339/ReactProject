@@ -300,6 +300,7 @@ def summarize_trace(trace):
     return {
         "tool_calls": len(trace),
         "errors": sum(t["is_error"] for t in trace),
+        "cache_hits": sum(t.get("cached", False) for t in trace),
         "steps": max((t["step"] for t in trace), default=0),
         "tools_used": sorted({t["tool"] for t in trace}),
         "slowest_tool": slowest and {"tool": slowest["tool"], "ms": slowest["ms"]},
@@ -311,12 +312,16 @@ def run_agent(question, messages=None, max_steps=10, trace=None):
     """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py).
 
     trace = optional list; every tool call is appended to it as a dict (step, tool, input,
-    result, is_error, ms). This is "tracing": in production you'd send it to a log or
+    result, is_error, ms, cached). This is "tracing": in production you'd send it to a log or
     observability tool to see why an agent answered the way it did and where time went.
     """
     if messages is None:
         messages = []
     messages.append({"role": "user", "content": question})
+    # LLMs often repeat an identical call (price lookup again after a stock check). Our tools
+    # are pure lookups/calculations, so reuse the first answer: in production that saves
+    # real API/database calls and latency. One cache per question, so data is never stale.
+    cache = {}
 
     for step in range(1, max_steps + 1):
         response = call_claude(messages, system=system_prompt(), tools=TOOLS)
@@ -333,7 +338,11 @@ def run_agent(question, messages=None, max_steps=10, trace=None):
                 continue
             print(f"[step {step}] LLM calls {block.name}({json.dumps(block.input)})")
             started = time.perf_counter()
-            result, is_error = run_tool(block.name, block.input)
+            key = (block.name, json.dumps(block.input, sort_keys=True))
+            cached = key in cache
+            if not cached:
+                cache[key] = run_tool(block.name, block.input)
+            result, is_error = cache[key]
             if trace is not None:
                 trace.append({
                     "step": step,
@@ -342,6 +351,7 @@ def run_agent(question, messages=None, max_steps=10, trace=None):
                     "result": result,
                     "is_error": is_error,
                     "ms": round((time.perf_counter() - started) * 1000, 2),
+                    "cached": cached,
                 })
             print(f"         result -> {json.dumps(result)}")
             tool_results.append({
