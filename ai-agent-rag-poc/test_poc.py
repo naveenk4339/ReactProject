@@ -12,6 +12,7 @@ Run:  python -m unittest test_poc.py -v
 import inspect
 import math
 import unittest
+from pathlib import Path
 from datetime import date
 from types import SimpleNamespace
 from unittest import mock
@@ -414,6 +415,30 @@ class TestRunTool(unittest.TestCase):
         tool_result = history[2]["content"][0]
         self.assertTrue(tool_result["is_error"])
         self.assertIn("Available models", tool_result["content"])
+
+
+class TestReadmeExample(unittest.TestCase):
+    """The README shows a sample agent run with real numbers. Recompute them with the real
+    tools and search, so a changed price, rate or policy can't leave the README quietly wrong."""
+
+    README = (Path(__file__).parent / "README.md").read_text()
+
+    def test_loan_numbers_in_readme_match_the_tools(self):
+        price = get_car_price("Model 3")["price_usd"]
+        financing = " ".join(r["text"] for r in search_policies("interest rate credit score down payment")["results"])
+        self.assertIn("6.5 percent", financing)                # rate for credit score above 700
+        self.assertIn("down payment of 10 percent", financing)
+        down = price * 0.10
+        payment = calculate_monthly_payment(price - down, 6.5, 60)["monthly_payment_usd"]
+        self.assertIn(f"${down:,.0f} (10%) down payment", self.README)       # $4,200
+        self.assertIn(f'"loan_amount": {price - down:.0f}', self.README)      # 37800
+        self.assertIn(f"${payment:,.2f}/month", self.README)                  # $739.60
+
+    def test_return_rules_in_readme_match_the_policy(self):
+        returns = " ".join(r["text"] for r in search_policies("return policy")["results"])
+        for fact in ("within 7 days", "less than 300 miles", "2 percent"):
+            self.assertIn(fact, returns)
+        self.assertIn("within 7 days if driven < 300 miles (2% restocking fee)", self.README)
 
 
 class TestAgentTrace(unittest.TestCase):

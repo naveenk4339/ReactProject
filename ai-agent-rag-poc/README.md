@@ -125,5 +125,7 @@ Key points to mention:
 
 - Replace `embed()` with a real embedding model, and `VectorStore` with pgvector, Pinecone or similar.
 - Chunk by paragraphs/tokens with overlap. Store metadata (source, date, permissions).
-- Add evaluation, logging/tracing of every tool call (`run_agent(..., trace=[])` already records step, tool, input, result, error flag and duration for each call; ship that list to your logging or observability tool; `summarize_trace()` turns it into dashboard numbers: tool calls, errors, cache hits, slowest tool, total tool time). Identical tool calls within one question are cached, so a repeated lookup doesn't hit your API or database twice, rate limits, and human approval for risky actions.
+- Add evaluation, logging/tracing of every tool call, rate limits, and human approval for risky actions.
+  - Tracing is started: `run_agent(..., trace=[])` records step, tool, input, result, error flag and duration for each call. Ship that list to your logging or observability tool; `summarize_trace()` turns it into dashboard numbers (tool calls, errors, cache hits, slowest tool, total tool time).
+  - Identical tool calls within one question are cached, so a repeated lookup doesn't hit your API or database twice.
 - Java/Spring Boot equivalent: Spring AI (`ChatClient`, `VectorStore`, `@Tool` methods) maps 1:1 onto these three files.
