@@ -1,6 +1,6 @@
 # AI POC: LLM → RAG → Agent (AutoMart car shop)
 
-A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,000 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
+A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,500 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
 
 | Step | File | Concept | One-line explanation |
 |------|------|---------|----------------------|
@@ -25,10 +25,13 @@ python step4_chat.py      # chat with follow-ups, e.g. "what about 72 months?"
 
 Run the tests (no API key needed). They swap in a fake LLM where one is needed and check that:
 
-- each sample question retrieves the right document, weak matches are dropped, and the eval scores don't get worse,
-- the agent tools (price, stock, loan, delivery cost and dates, policy search) return correct values and reject bad input,
-- the agent loop flags tool errors, stops at its step limit, and sends today's date,
-- chat memory resends the conversation history and trims long chats without splitting a tool call from its result.
+- **Retrieval**: each sample question retrieves the right document; synonyms, numeric ranges and the relevance threshold work; and the eval scores (hit@1, recall@3, synonym recall, coverage) don't get worse.
+- **Prompt safety**: retrieved facts are numbered and fenced in `<documents>`, a document can't break out of the fence, and the citation check catches made-up or missing citations.
+- **Tools**: price, stock, loan, delivery cost and dates, return eligibility and policy search return correct values and reject bad input, and every tool's JSON schema matches its Python function.
+- **Agent loop**: tool errors are flagged, the step limit holds, today's date is sent, identical calls are cached, and every call is traced.
+- **Chat memory**: history is resent, and long chats are trimmed without splitting a tool call from its result.
+- **LLM wrapper**: `llm.py` builds the right request and raises on a refusal (with a mocked client).
+- **This README**: the sample agent run below is recomputed with the real tools, so its numbers can't go stale.
 
 
 ```bash

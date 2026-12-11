@@ -11,6 +11,7 @@ Run:  python -m unittest test_poc.py -v
 
 import inspect
 import math
+import re
 import unittest
 from pathlib import Path
 from datetime import date
@@ -433,6 +434,11 @@ class TestReadmeExample(unittest.TestCase):
         self.assertIn(f"${down:,.0f} (10%) down payment", self.README)       # $4,200
         self.assertIn(f'"loan_amount": {price - down:.0f}', self.README)      # 37800
         self.assertIn(f"${payment:,.2f}/month", self.README)                  # $739.60
+
+    def test_size_claim_is_roughly_right(self):
+        lines = sum(len(f.read_text().splitlines()) for f in Path(__file__).parent.glob("*.py"))
+        claimed = int(re.search(r"about ([\d,]+) lines of Python", self.README).group(1).replace(",", ""))
+        self.assertLess(abs(lines - claimed) / claimed, 0.25, f"README says ~{claimed} lines, code has {lines}")
 
     def test_return_rules_in_readme_match_the_policy(self):
         returns = " ".join(r["text"] for r in search_policies("return policy")["results"])
