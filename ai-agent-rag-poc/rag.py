@@ -72,11 +72,17 @@ def stem(word):
     return word
 
 
-def cosine_similarity(a, b):
-    """How similar are two vectors? 1.0 = same direction, 0.0 = nothing in common."""
+def norm(vector):
+    """A vector's length. Cosine similarity divides by it to compare direction, not size."""
+    return math.sqrt(sum(v * v for v in vector.values()))
+
+
+def cosine_similarity(a, b, norm_a=None, norm_b=None):
+    """How similar are two vectors? 1.0 = same direction, 0.0 = nothing in common.
+    Pass precomputed norms to skip recomputing them (VectorStore does, for every chunk)."""
     dot = sum(a[w] * b[w] for w in a if w in b)
-    norm_a = math.sqrt(sum(v * v for v in a.values()))
-    norm_b = math.sqrt(sum(v * v for v in b.values()))
+    norm_a = norm(a) if norm_a is None else norm_a
+    norm_b = norm(b) if norm_b is None else norm_b
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
@@ -121,6 +127,7 @@ class VectorStore:
             # Parse each chunk's numeric ranges ONCE here, not on every question:
             # work that depends only on the documents belongs at index time.
             chunk["ranges"] = numeric_ranges(chunk["text"])
+            chunk["norm"] = norm(chunk["vector"])  # same idea: a chunk's length never changes
 
     # ---------- Step 2: RETRIEVE ----------
 
@@ -132,10 +139,11 @@ class VectorStore:
         made-up answer. Better to retrieve nothing and let the LLM say "I don't know".
         """
         q_vec = embed(question)
+        q_norm = norm(q_vec)
         q_numbers = numbers_in(question)
         scored = []
         for c in self.chunks:
-            score = cosine_similarity(q_vec, c["vector"])
+            score = cosine_similarity(q_vec, c["vector"], q_norm, c["norm"])
             in_range = any(low <= n <= high for n in q_numbers for low, high in c["ranges"])
             if score > 0 and in_range:  # only boosts chunks that already match on words
                 score += NUMERIC_BONUS

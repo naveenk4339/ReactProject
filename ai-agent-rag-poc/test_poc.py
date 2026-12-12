@@ -169,6 +169,20 @@ class TestNumericRanges(unittest.TestCase):
         self.assertEqual(numeric_ranges("driven less than 300 miles"), [(-math.inf, 299)])
         self.assertEqual(numeric_ranges("free within 50 miles"), [])  # deliberately not a range
 
+    def test_chunk_norms_are_computed_once_at_index_time(self):
+        store = VectorStore()
+        self.assertTrue(all(abs(c["norm"] - math.sqrt(sum(v * v for v in c["vector"].values()))) < 1e-9
+                            for c in store.chunks))
+        before = store.search("What is the restocking fee for returns?")
+        with mock.patch("rag.norm", wraps=__import__("rag").norm) as norm_calls:
+            after = store.search("What is the restocking fee for returns?")
+        self.assertEqual(norm_calls.call_count, 1)  # only the question's norm, not one per chunk
+        self.assertEqual(before, after)
+
+    def test_precomputed_norms_give_the_same_similarity(self):
+        a, b = embed("restocking fee return"), embed("return fee within 7 days")
+        self.assertAlmostEqual(cosine_similarity(a, b), cosine_similarity(a, b, math.sqrt(3), math.sqrt(sum(v * v for v in b.values()))))
+
     def test_ranges_are_parsed_once_at_index_time(self):
         store = VectorStore()
         with mock.patch("rag.numeric_ranges", side_effect=AssertionError("parsed during search")):
