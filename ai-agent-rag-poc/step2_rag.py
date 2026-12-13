@@ -12,7 +12,7 @@ Run:  python step2_rag.py "What is the restocking fee for returns?"
 import sys
 
 from llm import call_claude, has_api_key, text_of
-from rag import VectorStore, build_rag_prompt, check_citations
+from rag import VectorStore, build_rag_prompt, check_citations, cited_sources
 
 question = sys.argv[1] if len(sys.argv) > 1 else "What is AutoMart's restocking fee for returns?"
 store = VectorStore()
@@ -51,3 +51,9 @@ elif check["missing"]:
     print("\nWARNING: no citations, so this answer can't be checked against our documents.")
 else:
     print(f"\n(citations OK: {check['cited']})")
+
+# 5. Show the customer what each [n] refers to, so every claim can be checked
+if check["cited"]:
+    print("\nSources:")
+    for line in cited_sources(retrieved, check["cited"]):
+        print("  " + line)

@@ -22,7 +22,7 @@ import llm
 import step3_agent
 from eval_retrieval import evaluate
 from step4_chat import trim_history
-from rag import VectorStore, build_rag_prompt, check_citations, cosine_similarity, embed, numeric_ranges
+from rag import VectorStore, build_rag_prompt, check_citations, cited_sources, cosine_similarity, embed, numeric_ranges
 from step3_agent import (
     calculate_delivery_cost,
     calculate_monthly_payment,
@@ -140,6 +140,11 @@ class TestCheckCitations(unittest.TestCase):
         check = check_citations("The fee is 2 percent.", self.RETRIEVED)
         self.assertTrue(check["missing"])
         self.assertFalse(check["ok"])
+
+    def test_cited_sources_lists_only_valid_cited_facts(self):
+        retrieved = [{"source": "a.txt", "text": "Fee is 2%."}, {"source": "b.txt", "text": "7 days."}]
+        self.assertEqual(cited_sources(retrieved, [2]), ["[2] (b.txt) 7 days."])
+        self.assertEqual(cited_sources(retrieved, [1, 5]), ["[1] (a.txt) Fee is 2%."])  # [5] doesn't exist
 
     def test_i_dont_know_needs_no_citation(self):
         self.assertTrue(check_citations("I don't know.", self.RETRIEVED)["ok"])

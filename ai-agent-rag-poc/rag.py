@@ -207,3 +207,10 @@ def check_citations(answer, retrieved):
         "missing": not cited and not said_dont_know,
         "ok": not invalid and (bool(cited) or said_dont_know),
     }
+
+
+def cited_sources(retrieved, cited):
+    """The facts an answer actually cited, as "[n] (source) text" lines to show under it.
+    Only valid citation numbers are listed: the customer sees exactly what backs each claim."""
+    return [f"[{n}] ({retrieved[n - 1]['source']}) {retrieved[n - 1]['text']}"
+            for n in cited if 1 <= n <= len(retrieved)]
