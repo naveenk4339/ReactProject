@@ -100,8 +100,15 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
     if months <= 0 or months != int(months):
         return {"error": "months must be a whole number greater than 0"}
     r = annual_rate_percent / 100 / 12
-    payment = loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months
-    return {"monthly_payment_usd": round(payment, 2)}
+    payment = round(loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months, 2)
+    # "How much interest will I pay in total?" is a common follow-up: do that math here too,
+    # from the rounded payment the customer actually pays each month.
+    total_paid = round(payment * months, 2)
+    return {
+        "monthly_payment_usd": payment,
+        "total_paid_usd": total_paid,
+        "total_interest_usd": round(total_paid - loan_amount, 2),
+    }
 
 
 FREE_DELIVERY_MILES = 50  # same numbers as knowledge_base/delivery.txt
@@ -213,7 +220,7 @@ TOOLS = [
     },
     {
         "name": "calculate_monthly_payment",
-        "description": "Calculate the monthly loan payment.",
+        "description": "Calculate the monthly loan payment, plus the total paid and total interest over the loan.",
         "input_schema": {
             "type": "object",
             "properties": {

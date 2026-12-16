@@ -248,6 +248,12 @@ class TestAgentTools(unittest.TestCase):
     def test_monthly_payment_zero_interest(self):
         self.assertEqual(calculate_monthly_payment(12000, 0, 12)["monthly_payment_usd"], 1000.0)
 
+    def test_loan_totals_and_interest(self):
+        result = calculate_monthly_payment(37800, 6.5, 60)
+        self.assertEqual(result, {"monthly_payment_usd": 739.6, "total_paid_usd": 44376.0, "total_interest_usd": 6576.0})
+        no_interest = calculate_monthly_payment(12000, 0, 12)
+        self.assertEqual((no_interest["total_paid_usd"], no_interest["total_interest_usd"]), (12000.0, 0.0))
+
     def test_monthly_payment_rejects_bad_inputs(self):
         # Inputs come from the LLM, so nonsense must return an error, not crash or give a negative payment
         for args in [(37800, 6.5, 0), (37800, 6.5, -12), (37800, 6.5, 1.5), (0, 6.5, 60), (-5000, 6.5, 60), (37800, -1, 60)]:
