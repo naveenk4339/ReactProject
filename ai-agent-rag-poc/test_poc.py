@@ -22,7 +22,7 @@ import llm
 import step3_agent
 from eval_retrieval import evaluate
 from step4_chat import trim_history
-from rag import VectorStore, build_rag_prompt, check_citations, cited_sources, cosine_similarity, embed, numeric_ranges
+from rag import VectorStore, build_rag_prompt, check_citations, cited_sources, cosine_similarity, embed, numbers_in, numeric_ranges
 from step3_agent import (
     calculate_delivery_cost,
     calculate_monthly_payment,
@@ -194,6 +194,14 @@ class TestNumericRanges(unittest.TestCase):
             store.search("What rate with a credit score of 750?")  # must not re-parse chunks
         rule = next(c for c in store.chunks if "between 600 and 700" in c["text"])
         self.assertEqual(rule["ranges"], [(600, 700)])
+
+    def test_numbers_with_thousands_separators(self):
+        # "1,250" used to be read as 1 and 250 -- and 250 is "less than 300 miles"
+        self.assertEqual(numbers_in("I drove 1,250 miles, can I return it?"), [1250])
+        self.assertEqual(numbers_in("score 750, 60 months"), [750, 60])  # a comma between numbers still splits
+        self.assertEqual(numeric_ranges("a credit score between 1,000 and 2,000"), [(1000, 2000)])
+        under_300 = numeric_ranges("driven less than 300 miles")
+        self.assertFalse(any(low <= n <= high for n in numbers_in("1,250 miles") for low, high in under_300))
 
     def test_number_in_range_ranks_the_right_rule_first(self):
         store = VectorStore()

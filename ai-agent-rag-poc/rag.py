@@ -97,7 +97,12 @@ MIN_SCORE = 0.2
 # similarity, a chunk whose stated range contains a number from the question gets a bonus.
 # ("within 50 miles" is left out on purpose: "beyond 50 miles" would wrongly match it.)
 NUMERIC_BONUS = 0.1
-RANGE_PATTERN = re.compile(r"between (\d+) and (\d+)|(?:above|over|more than) (\d+)|(?:below|under|less than) (\d+)")
+# A number, with or without thousands separators: "750", "1,250", "36,000".
+# (Plain \d+ would read "1,250" as 1 and 250, and 250 is "less than 300".)
+NUMBER = r"\d{1,3}(?:,\d{3})+|\d+"
+RANGE_PATTERN = re.compile(
+    rf"between ({NUMBER}) and ({NUMBER})|(?:above|over|more than) ({NUMBER})|(?:below|under|less than) ({NUMBER})"
+)
 
 
 def numeric_ranges(text):
@@ -105,16 +110,20 @@ def numeric_ranges(text):
     ranges = []
     for low, high, above, below in RANGE_PATTERN.findall(text.lower()):
         if low:
-            ranges.append((int(low), int(high)))
+            ranges.append((_to_int(low), _to_int(high)))
         elif above:
-            ranges.append((int(above) + 1, math.inf))
+            ranges.append((_to_int(above) + 1, math.inf))
         else:
-            ranges.append((-math.inf, int(below) - 1))
+            ranges.append((-math.inf, _to_int(below) - 1))
     return ranges
 
 
 def numbers_in(text):
-    return [int(n) for n in re.findall(r"\b\d+\b", text)]
+    return [_to_int(n) for n in re.findall(rf"\b(?:{NUMBER})\b", text)]
+
+
+def _to_int(number):
+    return int(number.replace(",", ""))
 
 
 class VectorStore:
