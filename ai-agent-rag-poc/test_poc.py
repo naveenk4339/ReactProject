@@ -154,6 +154,10 @@ class TestCheckCitations(unittest.TestCase):
         self.assertEqual(check_citations("Fee is 2% and 7 days [1, 2].", self.RETRIEVED)["cited"], [1, 2])
         self.assertEqual(check_citations("Fee is 2% [1,3].", self.RETRIEVED)["invalid"], [3])
 
+    def test_bracketed_year_is_not_a_citation(self):
+        check = check_citations("The fee is 2% [1] under the [2024] policy.", self.RETRIEVED)
+        self.assertEqual(check, {"cited": [1], "invalid": [], "missing": False, "ok": True})
+
 
 class TestRetrievalEval(unittest.TestCase):
     """Guards the eval numbers: a change that makes retrieval worse fails here."""

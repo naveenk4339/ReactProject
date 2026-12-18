@@ -204,8 +204,9 @@ def check_citations(answer, retrieved):
       - missing: no citation at all, so no claim can be checked
     An "I don't know" answer needs no citation.
     """
-    # "[1]", "[1][2]" and grouped "[1, 3]" are all common LLM styles
-    groups = re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer)
+    # "[1]", "[1][2]" and grouped "[1, 3]" are all common LLM styles. A citation number has
+    # at most 2 digits, so a bracketed year or amount like "[2024]" is not read as source 2024.
+    groups = re.findall(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]", answer)
     cited = sorted({int(n) for group in groups for n in group.split(",")})
     invalid = [n for n in cited if not 1 <= n <= len(retrieved)]
     text = answer.lower().replace("\u2019", "'")  # LLMs often write a curly apostrophe: don’t
