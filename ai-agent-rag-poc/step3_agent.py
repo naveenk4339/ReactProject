@@ -284,15 +284,43 @@ def system_prompt(today=None):
 # ---------------------------------------------------------------
 
 
+JSON_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool}
+
+
+def input_problems(name, tool_input):
+    """Check the LLM's tool input against that tool's input_schema in TOOLS.
+
+    LLMs sometimes send "120" instead of 120, or forget a field. Without this check the
+    tool crashes with "'<' not supported between instances of 'str' and 'int'", which
+    doesn't tell the LLM what to fix. Returns a list of plain-English problems ([] = OK).
+    """
+    schema = next(t["input_schema"] for t in TOOLS if t["name"] == name)
+    props = schema["properties"]
+    problems = [f"missing required input '{key}'" for key in schema.get("required", []) if key not in tool_input]
+    for key, value in tool_input.items():
+        if key not in props:
+            problems.append(f"unknown input '{key}' (expected: {', '.join(props)})")
+            continue
+        expected = props[key]["type"]
+        # in Python True is also an int, so a boolean is never accepted as a number
+        if not isinstance(value, JSON_TYPES[expected]) or (isinstance(value, bool) and expected != "boolean"):
+            problems.append(f"'{key}' must be a {expected}, got {type(value).__name__} {value!r}")
+    return problems
+
+
 def run_tool(name, tool_input):
     """Run one tool the LLM asked for. Returns (result, is_error).
 
     is_error=True tells the LLM the call failed so it can fix its input and retry.
-    That covers three cases: an unknown tool name, a tool that raised an exception,
-    and a tool that returned {"error": ...} (bad input, unknown car model, ...).
+    That covers four cases: an unknown tool name, input that doesn't match the tool's
+    schema, a tool that raised an exception, and a tool that returned {"error": ...}
+    (bad input, unknown car model, ...).
     """
     if name not in TOOL_FUNCTIONS:
         return f"Unknown tool '{name}'. Available tools: {', '.join(TOOL_FUNCTIONS)}", True
+    problems = input_problems(name, tool_input)
+    if problems:
+        return f"Invalid input for {name}: " + "; ".join(problems), True
     try:
         result = TOOL_FUNCTIONS[name](**tool_input)
     except Exception as e:

@@ -436,9 +436,27 @@ class TestRunTool(unittest.TestCase):
         self.assertIn("get_car_price", result)
 
     def test_exception_is_reported_with_its_type(self):
-        result, is_error = step3_agent.run_tool("get_car_price", {"wrong_arg": "Civic"})
+        def broken(model):
+            raise KeyError(model)
+        with mock.patch.dict(step3_agent.TOOL_FUNCTIONS, {"get_car_price": broken}):
+            result, is_error = step3_agent.run_tool("get_car_price", {"model": "Civic"})
         self.assertTrue(is_error)
-        self.assertIn("Tool failed: TypeError", result)
+        self.assertIn("Tool failed: KeyError", result)
+
+    def test_input_is_checked_against_the_tool_schema(self):
+        # a number sent as text gets a message that says what to fix, not a Python TypeError
+        result, is_error = step3_agent.run_tool("calculate_delivery_cost", {"distance_miles": "120"})
+        self.assertTrue(is_error)
+        self.assertEqual(result, "Invalid input for calculate_delivery_cost: 'distance_miles' must be a number, got str '120'")
+        result, _ = step3_agent.run_tool("get_car_price", {"wrong_arg": "Civic"})
+        self.assertIn("missing required input 'model'", result)
+        self.assertIn("unknown input 'wrong_arg' (expected: model)", result)
+        result, _ = step3_agent.run_tool("check_return_eligibility",
+                                         {"days_since_delivery": 3, "miles_driven": True, "bought_on_clearance": False})
+        self.assertIn("'miles_driven' must be a number, got bool True", result)
+        # valid input, including an int where a number is expected and an optional field left out
+        self.assertEqual(step3_agent.input_problems("calculate_monthly_payment",
+                                                    {"loan_amount": 30000, "annual_rate_percent": 6.5, "months": 60}), [])
 
     def test_agent_loop_sends_is_error_to_the_llm(self):
         replies = [

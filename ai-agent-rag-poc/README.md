@@ -107,7 +107,7 @@ Key points to mention:
 - **RAG is just one tool** the agent can use (`search_policies`). The agent decides *when* to search.
 - **Tools cover what LLMs are weak at**: exact math (calculator), live data (DB/API lookup), actions (send email, place an order).
 - **Safety**: a max-steps limit, errors are returned to the LLM so it can recover, and real actions (payments) should need human approval.
-- **Help the LLM recover**: tool errors are sent with `is_error: true` and say what *would* work (e.g. the list of known car models), so the LLM can fix its call in one step. See `run_tool()`.
+- **Help the LLM recover**: tool errors are sent with `is_error: true` and say what *would* work (e.g. the list of known car models), so the LLM can fix its call in one step. Inputs are checked against each tool's schema first, so `"120"` for a number gets "'distance_miles' must be a number" instead of a Python crash. See `run_tool()`.
 - **The LLM has no clock**: today's date goes in the system prompt (`system_prompt()`), otherwise "if I pay today, when does my car arrive?" makes it guess the date.
 - **Pattern names**: this is the "ReAct" pattern (Reason → Act → Observe → repeat). It's also known as "function calling" or "tool use".
 
