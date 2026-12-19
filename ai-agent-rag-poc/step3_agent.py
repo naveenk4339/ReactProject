@@ -25,6 +25,7 @@ Run:  python step3_agent.py "I want a Model 3 on a 60 month loan, credit score 7
 
 import json
 import sys
+import time
 from datetime import date, timedelta
 
 from llm import call_claude, has_api_key, text_of
@@ -99,8 +100,15 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
     if months <= 0 or months != int(months):
         return {"error": "months must be a whole number greater than 0"}
     r = annual_rate_percent / 100 / 12
-    payment = loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months
-    return {"monthly_payment_usd": round(payment, 2)}
+    payment = round(loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months, 2)
+    # "How much interest will I pay in total?" is a common follow-up: do that math here too,
+    # from the rounded payment the customer actually pays each month.
+    total_paid = round(payment * months, 2)
+    return {
+        "monthly_payment_usd": payment,
+        "total_paid_usd": total_paid,
+        "total_interest_usd": round(total_paid - loan_amount, 2),
+    }
 
 
 FREE_DELIVERY_MILES = 50  # same numbers as knowledge_base/delivery.txt
@@ -212,7 +220,7 @@ TOOLS = [
     },
     {
         "name": "calculate_monthly_payment",
-        "description": "Calculate the monthly loan payment.",
+        "description": "Calculate the monthly loan payment, plus the total paid and total interest over the loan.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -276,15 +284,43 @@ def system_prompt(today=None):
 # ---------------------------------------------------------------
 
 
+JSON_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool}
+
+
+def input_problems(name, tool_input):
+    """Check the LLM's tool input against that tool's input_schema in TOOLS.
+
+    LLMs sometimes send "120" instead of 120, or forget a field. Without this check the
+    tool crashes with "'<' not supported between instances of 'str' and 'int'", which
+    doesn't tell the LLM what to fix. Returns a list of plain-English problems ([] = OK).
+    """
+    schema = next(t["input_schema"] for t in TOOLS if t["name"] == name)
+    props = schema["properties"]
+    problems = [f"missing required input '{key}'" for key in schema.get("required", []) if key not in tool_input]
+    for key, value in tool_input.items():
+        if key not in props:
+            problems.append(f"unknown input '{key}' (expected: {', '.join(props)})")
+            continue
+        expected = props[key]["type"]
+        # in Python True is also an int, so a boolean is never accepted as a number
+        if not isinstance(value, JSON_TYPES[expected]) or (isinstance(value, bool) and expected != "boolean"):
+            problems.append(f"'{key}' must be a {expected}, got {type(value).__name__} {value!r}")
+    return problems
+
+
 def run_tool(name, tool_input):
     """Run one tool the LLM asked for. Returns (result, is_error).
 
     is_error=True tells the LLM the call failed so it can fix its input and retry.
-    That covers three cases: an unknown tool name, a tool that raised an exception,
-    and a tool that returned {"error": ...} (bad input, unknown car model, ...).
+    That covers four cases: an unknown tool name, input that doesn't match the tool's
+    schema, a tool that raised an exception, and a tool that returned {"error": ...}
+    (bad input, unknown car model, ...).
     """
     if name not in TOOL_FUNCTIONS:
         return f"Unknown tool '{name}'. Available tools: {', '.join(TOOL_FUNCTIONS)}", True
+    problems = input_problems(name, tool_input)
+    if problems:
+        return f"Invalid input for {name}: " + "; ".join(problems), True
     try:
         result = TOOL_FUNCTIONS[name](**tool_input)
     except Exception as e:
@@ -292,11 +328,35 @@ def run_tool(name, tool_input):
     return result, isinstance(result, dict) and "error" in result
 
 
-def run_agent(question, messages=None, max_steps=10):
-    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py)."""
+def summarize_trace(trace):
+    """Turn a run_agent trace into the numbers you'd put on a dashboard:
+    how many tool calls, how many failed, which tools, the slowest one, total tool time."""
+    slowest = max(trace, key=lambda t: t["ms"], default=None)
+    return {
+        "tool_calls": len(trace),
+        "errors": sum(t["is_error"] for t in trace),
+        "cache_hits": sum(t.get("cached", False) for t in trace),
+        "steps": max((t["step"] for t in trace), default=0),
+        "tools_used": sorted({t["tool"] for t in trace}),
+        "slowest_tool": slowest and {"tool": slowest["tool"], "ms": slowest["ms"]},
+        "total_tool_ms": round(sum(t["ms"] for t in trace), 2),
+    }
+
+
+def run_agent(question, messages=None, max_steps=10, trace=None):
+    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py).
+
+    trace = optional list; every tool call is appended to it as a dict (step, tool, input,
+    result, is_error, ms, cached). This is "tracing": in production you'd send it to a log or
+    observability tool to see why an agent answered the way it did and where time went.
+    """
     if messages is None:
         messages = []
     messages.append({"role": "user", "content": question})
+    # LLMs often repeat an identical call (price lookup again after a stock check). Our tools
+    # are pure lookups/calculations, so reuse the first answer: in production that saves
+    # real API/database calls and latency. One cache per question, so data is never stale.
+    cache = {}
 
     for step in range(1, max_steps + 1):
         response = call_claude(messages, system=system_prompt(), tools=TOOLS)
@@ -312,7 +372,22 @@ def run_agent(question, messages=None, max_steps=10):
             if block.type != "tool_use":
                 continue
             print(f"[step {step}] LLM calls {block.name}({json.dumps(block.input)})")
-            result, is_error = run_tool(block.name, block.input)
+            started = time.perf_counter()
+            key = (block.name, json.dumps(block.input, sort_keys=True))
+            cached = key in cache
+            if not cached:
+                cache[key] = run_tool(block.name, block.input)
+            result, is_error = cache[key]
+            if trace is not None:
+                trace.append({
+                    "step": step,
+                    "tool": block.name,
+                    "input": block.input,
+                    "result": result,
+                    "is_error": is_error,
+                    "ms": round((time.perf_counter() - started) * 1000, 2),
+                    "cached": cached,
+                })
             print(f"         result -> {json.dumps(result)}")
             tool_results.append({
                 "type": "tool_result",
@@ -344,4 +419,6 @@ if __name__ == "__main__":
         print("\nWith a key, the LLM decides by itself which of these to call and in what order.")
         sys.exit()
 
-    print("\nFINAL ANSWER:\n" + run_agent(question))
+    trace = []
+    print("\nFINAL ANSWER:\n" + run_agent(question, trace=trace))
+    print("\nTRACE SUMMARY:", json.dumps(summarize_trace(trace)))
