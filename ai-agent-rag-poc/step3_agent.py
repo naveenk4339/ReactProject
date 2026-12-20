@@ -90,6 +90,9 @@ def unknown_model_error(model):
     return {"error": f"Unknown model '{model}'. Available models: {', '.join(sorted(CAR_PRICES))}"}
 
 
+LOAN_TERMS_MONTHS = (36, 48, 60, 72)  # same terms as knowledge_base/financing.txt
+
+
 def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
     """Standard loan (EMI) formula. LLMs are bad at exact math - so we give them a calculator."""
     # The LLM chooses these inputs, so check them: a clear error lets it correct itself.
@@ -99,6 +102,10 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
         return {"error": "annual_rate_percent cannot be negative"}
     if months <= 0 or months != int(months):
         return {"error": "months must be a whole number greater than 0"}
+    if months not in LOAN_TERMS_MONTHS:
+        # without this, a 6000-month "loan" got a cheerful $150/month answer
+        terms = ", ".join(map(str, LOAN_TERMS_MONTHS))
+        return {"error": f"AutoMart offers loan terms of {terms} months only, not {months}"}
     r = annual_rate_percent / 100 / 12
     payment = round(loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months, 2)
     # "How much interest will I pay in total?" is a common follow-up: do that math here too,
@@ -226,7 +233,8 @@ TOOLS = [
             "properties": {
                 "loan_amount": {"type": "number"},
                 "annual_rate_percent": {"type": "number"},
-                "months": {"type": "integer"},
+                "months": {"type": "integer", "enum": list(LOAN_TERMS_MONTHS),
+                           "description": "Loan term; AutoMart offers 36, 48, 60 or 72 months"},
             },
             "required": ["loan_amount", "annual_rate_percent", "months"],
         },

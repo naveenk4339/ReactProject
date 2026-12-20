@@ -258,19 +258,30 @@ class TestAgentTools(unittest.TestCase):
         self.assertEqual(calculate_monthly_payment(37800, 6.5, 60)["monthly_payment_usd"], 739.6)
 
     def test_monthly_payment_zero_interest(self):
-        self.assertEqual(calculate_monthly_payment(12000, 0, 12)["monthly_payment_usd"], 1000.0)
+        self.assertEqual(calculate_monthly_payment(36000, 0, 36)["monthly_payment_usd"], 1000.0)
 
     def test_loan_totals_and_interest(self):
         result = calculate_monthly_payment(37800, 6.5, 60)
         self.assertEqual(result, {"monthly_payment_usd": 739.6, "total_paid_usd": 44376.0, "total_interest_usd": 6576.0})
-        no_interest = calculate_monthly_payment(12000, 0, 12)
-        self.assertEqual((no_interest["total_paid_usd"], no_interest["total_interest_usd"]), (12000.0, 0.0))
+        no_interest = calculate_monthly_payment(36000, 0, 36)
+        self.assertEqual((no_interest["total_paid_usd"], no_interest["total_interest_usd"]), (36000.0, 0.0))
 
     def test_monthly_payment_rejects_bad_inputs(self):
         # Inputs come from the LLM, so nonsense must return an error, not crash or give a negative payment
         for args in [(37800, 6.5, 0), (37800, 6.5, -12), (37800, 6.5, 1.5), (0, 6.5, 60), (-5000, 6.5, 60), (37800, -1, 60)]:
             with self.subTest(args=args):
                 self.assertIn("error", calculate_monthly_payment(*args))
+
+    def test_monthly_payment_only_offers_automart_loan_terms(self):
+        # financing.txt: "Loan terms of 36, 48, 60 or 72 months are available."
+        for months in (36, 48, 60, 72):
+            self.assertNotIn("error", calculate_monthly_payment(37800, 6.5, months))
+        self.assertEqual(calculate_monthly_payment(37800, 6.5, 6000),
+                         {"error": "AutoMart offers loan terms of 36, 48, 60, 72 months only, not 6000"})
+        self.assertIn("error", calculate_monthly_payment(37800, 6.5, 12))
+        # the policy text and the code must not drift apart
+        policy = (Path(__file__).parent / "knowledge_base" / "financing.txt").read_text()
+        self.assertIn("Loan terms of 36, 48, 60 or 72 months", policy)
 
     def test_delivery_is_free_within_50_miles(self):
         self.assertEqual(calculate_delivery_cost(0)["delivery_cost_usd"], 0)
