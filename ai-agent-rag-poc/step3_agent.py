@@ -107,12 +107,16 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
         terms = ", ".join(map(str, LOAN_TERMS_MONTHS))
         return {"error": f"AutoMart offers loan terms of {terms} months only, not {months}"}
     r = annual_rate_percent / 100 / 12
-    payment = round(loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months, 2)
-    # "How much interest will I pay in total?" is a common follow-up: do that math here too,
-    # from the rounded payment the customer actually pays each month.
-    total_paid = round(payment * months, 2)
+    exact = loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months
+    payment = round(exact, 2)
+    # "How much interest will I pay in total?" is a common follow-up: do that math here too.
+    # Totals come from the exact payment, not the rounded one: 12000 at 0% over 36 months is
+    # 36 x 333.33 = 11999.88, which showed -$0.12 "interest". Like a real lender, the last
+    # payment absorbs the rounding (333.45 there), so the payments add up to the total.
+    total_paid = round(exact * months, 2)
     return {
         "monthly_payment_usd": payment,
+        "final_payment_usd": round(total_paid - payment * (months - 1), 2),
         "total_paid_usd": total_paid,
         "total_interest_usd": round(total_paid - loan_amount, 2),
     }
@@ -227,7 +231,7 @@ TOOLS = [
     },
     {
         "name": "calculate_monthly_payment",
-        "description": "Calculate the monthly loan payment, plus the total paid and total interest over the loan.",
+        "description": "Calculate the monthly loan payment, the last payment (it absorbs cent rounding), and the total paid and total interest over the loan.",
         "input_schema": {
             "type": "object",
             "properties": {

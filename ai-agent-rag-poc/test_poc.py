@@ -262,7 +262,8 @@ class TestAgentTools(unittest.TestCase):
 
     def test_loan_totals_and_interest(self):
         result = calculate_monthly_payment(37800, 6.5, 60)
-        self.assertEqual(result, {"monthly_payment_usd": 739.6, "total_paid_usd": 44376.0, "total_interest_usd": 6576.0})
+        self.assertEqual(result, {"monthly_payment_usd": 739.6, "final_payment_usd": 739.62,
+                                  "total_paid_usd": 44376.02, "total_interest_usd": 6576.02})
         no_interest = calculate_monthly_payment(36000, 0, 36)
         self.assertEqual((no_interest["total_paid_usd"], no_interest["total_interest_usd"]), (36000.0, 0.0))
 
@@ -271,6 +272,18 @@ class TestAgentTools(unittest.TestCase):
         for args in [(37800, 6.5, 0), (37800, 6.5, -12), (37800, 6.5, 1.5), (0, 6.5, 60), (-5000, 6.5, 60), (37800, -1, 60)]:
             with self.subTest(args=args):
                 self.assertIn("error", calculate_monthly_payment(*args))
+
+    def test_rounding_never_gives_negative_interest(self):
+        # 36 x $333.33 = $11,999.88: the totals used to show -$0.12 interest on a 0% loan
+        result = calculate_monthly_payment(12000, 0, 36)
+        self.assertEqual(result, {"monthly_payment_usd": 333.33, "final_payment_usd": 333.45,
+                                  "total_paid_usd": 12000.0, "total_interest_usd": 0.0})
+        for args in [(12000, 0, 36), (10000, 0, 72), (37800, 6.5, 60), (25000, 9, 48)]:
+            with self.subTest(args=args):
+                r = calculate_monthly_payment(*args)
+                paid = r["monthly_payment_usd"] * (args[2] - 1) + r["final_payment_usd"]
+                self.assertAlmostEqual(paid, r["total_paid_usd"], places=2)  # the payments add up
+                self.assertGreaterEqual(r["total_interest_usd"], 0)
 
     def test_monthly_payment_only_offers_automart_loan_terms(self):
         # financing.txt: "Loan terms of 36, 48, 60 or 72 months are available."
