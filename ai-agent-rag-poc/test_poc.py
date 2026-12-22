@@ -235,6 +235,18 @@ class TestAgentTools(unittest.TestCase):
         self.assertEqual(get_car_price("Honda Civic")["price_usd"], 26000)
         self.assertEqual(get_car_price("  civic ")["price_usd"], 26000)
 
+    def test_get_car_price_accepts_other_spellings_and_a_brand_alone(self):
+        for spelling in ["Model-3", "model3", "Tesla Model3", "MODEL_3", "Tesla", "tesla."]:
+            with self.subTest(spelling=spelling):
+                self.assertEqual(get_car_price(spelling), {"model": "model 3", "price_usd": 42000})
+        self.assertEqual(check_stock("Ford")["model"], "mustang")
+        # a brand with a model we don't sell must not turn into that brand's other car
+        self.assertIn("error", get_car_price("Honda Accord"))
+        self.assertIn("error", get_car_price("Model 30"))
+
+    def test_every_brand_maps_to_a_known_model(self):
+        self.assertLessEqual(set(step3_agent.BRANDS.values()), set(step3_agent.CAR_PRICES))
+
     def test_get_car_price_unknown_model_lists_available_models(self):
         error = get_car_price("Batmobile")["error"]
         self.assertIn("camry, civic, model 3, mustang", error)

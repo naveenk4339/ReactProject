@@ -24,6 +24,7 @@ Run:  python step3_agent.py "I want a Model 3 on a 60 month loan, credit score 7
 """
 
 import json
+import re
 import sys
 import time
 from datetime import date, timedelta
@@ -76,14 +77,23 @@ def check_stock(model):
     return {"model": name, "in_stock": count, "available": count > 0}
 
 
+BRANDS = {"tesla": "model 3", "honda": "civic", "toyota": "camry", "ford": "mustang"}  # one model per brand here
+
+
 def match_model(model):
     """Find the known model name in what the LLM sent: trims spaces and accepts a brand
-    prefix ("Honda Civic"). Returns None unless exactly one known model matches."""
-    name = " ".join(model.lower().split())  # trim and collapse spaces
+    prefix ("Honda Civic"), other spellings ("Model-3", "model3") and a brand alone
+    ("How much is the Tesla?" -> "Tesla"). Returns None unless exactly one known model matches."""
+    name = re.sub(r"[-_.,]", " ", model.lower())  # "Model-3" -> "model 3"
+    name = re.sub(r"([a-z])(\d)", r"\1 \2", name)    # "model3" -> "model 3"
+    name = " ".join(name.split())                   # trim and collapse spaces
     if name in CAR_PRICES:
         return name
     matches = [known for known in CAR_PRICES if f" {known} " in f" {name} "]
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) == 1:
+        return matches[0]
+    # a brand on its own; "Honda Accord" is NOT a Civic, so only an exact brand name counts
+    return BRANDS.get(name) if not matches else None
 
 
 def unknown_model_error(model):
