@@ -349,9 +349,18 @@ class TestAgentTools(unittest.TestCase):
         self.assertEqual(result["earliest_delivery"], "2026-10-28 (Wednesday)")
 
     def test_delivery_dates_reject_bad_input(self):
-        for bad in ["next friday", "2026-13-01", "", None]:
+        for bad in ["next friday", "2026-13-01", "", None, "2026-10-23T25:00", "10/23/2026"]:
             with self.subTest(bad=bad):
                 self.assertIn("error", estimate_delivery_dates(bad))
+        # the error repeats what was sent, so the LLM sees what to fix
+        self.assertEqual(estimate_delivery_dates("10/23/2026"),
+                         {"error": "payment_date must be a date like 2026-10-23, got '10/23/2026'"})
+
+    def test_delivery_dates_accept_spaces_and_a_timestamp(self):
+        expected = estimate_delivery_dates("2026-10-23")
+        for sent in [" 2026-10-23 ", "2026-10-23T14:30:00", "2026-10-23T14:30:00Z", "2026-10-23T23:59:00-05:00"]:
+            with self.subTest(sent=sent):
+                self.assertEqual(estimate_delivery_dates(sent), expected)
 
     def test_search_policies_tool_uses_rag(self):
         result = search_policies("interest rate")

@@ -27,7 +27,7 @@ import json
 import re
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from llm import call_claude, has_api_key, text_of
 from rag import VectorStore
@@ -161,9 +161,11 @@ def estimate_delivery_dates(payment_date):
     """Earliest and latest delivery date for a payment made on payment_date (YYYY-MM-DD).
     Date math across weekends is easy for code and easy for an LLM to get wrong."""
     try:
-        paid = date.fromisoformat(payment_date)
-    except (TypeError, ValueError):
-        return {"error": "payment_date must be a date like 2026-10-23"}
+        text = payment_date.strip()  # " 2026-10-23 " is still a fine date
+        # LLMs sometimes send a timestamp ("2026-10-23T14:30:00Z"); only its date part counts
+        paid = datetime.fromisoformat(text).date() if "T" in text else date.fromisoformat(text)
+    except (AttributeError, TypeError, ValueError):
+        return {"error": f"payment_date must be a date like 2026-10-23, got {payment_date!r}"}
     earliest, latest = (add_business_days(paid, n) for n in DELIVERY_BUSINESS_DAYS)
     return {
         "payment_date": paid.isoformat(),
