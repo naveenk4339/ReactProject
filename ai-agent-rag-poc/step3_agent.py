@@ -171,6 +171,9 @@ def estimate_delivery_dates(payment_date):
         "payment_date": paid.isoformat(),
         "earliest_delivery": f"{earliest.isoformat()} ({earliest:%A})",
         "latest_delivery": f"{latest.isoformat()} ({latest:%A})",
+        # delivery.txt: "Customers can also pick up the car from the store on the same day."
+        # Without this the LLM only knows about the 3-5 day wait and never offers the faster option.
+        "store_pickup": f"{paid.isoformat()} ({paid:%A}), the same day as payment",
     }
 
 
@@ -267,7 +270,7 @@ TOOLS = [
     {
         "name": "estimate_delivery_dates",
         "description": "Estimate the earliest and latest home delivery date (3 to 5 business days, weekends skipped) "
-                       "for a payment made on a given date.",
+                       "for a payment made on a given date, plus the same-day store pickup option.",
         "input_schema": {
             "type": "object",
             "properties": {"payment_date": {"type": "string", "description": "Payment date as YYYY-MM-DD"}},

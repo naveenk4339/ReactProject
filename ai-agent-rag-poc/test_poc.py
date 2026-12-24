@@ -344,6 +344,12 @@ class TestAgentTools(unittest.TestCase):
         self.assertEqual(result["earliest_delivery"], "2026-10-28 (Wednesday)")
         self.assertEqual(result["latest_delivery"], "2026-10-30 (Friday)")
 
+    def test_delivery_dates_offer_same_day_store_pickup(self):
+        self.assertEqual(estimate_delivery_dates("2026-10-23")["store_pickup"], "2026-10-23 (Friday), the same day as payment")
+        # the policy text and the tool must not drift apart
+        policy = (Path(__file__).parent / "knowledge_base" / "delivery.txt").read_text()
+        self.assertIn("pick up the car from the store on the same day", policy)
+
     def test_delivery_dates_paid_on_a_saturday(self):
         result = estimate_delivery_dates("2026-10-24")
         self.assertEqual(result["earliest_delivery"], "2026-10-28 (Wednesday)")
