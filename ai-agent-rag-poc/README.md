@@ -1,12 +1,12 @@
 # AI POC: LLM → RAG → Agent (AutoMart car shop)
 
-A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,000 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
+A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,500 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
 
 | Step | File | Concept | One-line explanation |
 |------|------|---------|----------------------|
 | 1 | `step1_plain_llm.py` | **LLM** | Text in → text out. Smart, but knows nothing about *your* data. |
 | 2 | `step2_rag.py` | **RAG** | Search your documents first, put the relevant facts in the prompt, then ask the LLM. |
-| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, price and stock lookups, loan and delivery calculators, a delivery date estimator, a return eligibility check) in a **loop** until i
+| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, price and stock lookups, a loan offer (rate for a credit score, minimum down payment), loan (monthly payment and total interest) and delivery calculators, a delivery date estimator (with same-day store pickup), a return eligibility check) in a **loop** until i
 | 4 | `step4_chat.py` | **Memory** | LLMs forget everything between calls. Chat "memory" is just sending the whole conversation again each turn (trimmed to the last 10 questions to cap cost). |
 Supporting files: `llm.py` (the only code that calls Claude), `rag.py` (chunking, embeddings, similarity search, relevance threshold), `knowledge_base/*.txt` (the "private" company documents), `eval_retrieval.py` (measures search quality), `test_poc.py` (tests, no API key needed).
 
@@ -25,10 +25,13 @@ python step4_chat.py      # chat with follow-ups, e.g. "what about 72 months?"
 
 Run the tests (no API key needed). They swap in a fake LLM where one is needed and check that:
 
-- each sample question retrieves the right document, weak matches are dropped, and the eval scores don't get worse,
-- the agent tools (price, stock, loan, delivery cost and dates, policy search) return correct values and reject bad input,
-- the agent loop flags tool errors, stops at its step limit, and sends today's date,
-- chat memory resends the conversation history and trims long chats without splitting a tool call from its result.
+- **Retrieval**: each sample question retrieves the right document; synonyms, numeric ranges and the relevance threshold work; and the eval scores (hit@1, recall@3, synonym recall, coverage) don't get worse.
+- **Prompt safety**: retrieved facts are numbered and fenced in `<documents>`, a document can't break out of the fence, and the citation check catches made-up or missing citations.
+- **Tools**: price, stock, loan offer, loan, delivery cost and dates, return eligibility and policy search return correct values and reject bad input, and every tool's JSON schema matches its Python function.
+- **Agent loop**: tool errors are flagged, the step limit holds, today's date is sent, identical calls are cached, and every call is traced.
+- **Chat memory**: history is resent, and long chats are trimmed without splitting a tool call from its result.
+- **LLM wrapper**: `llm.py` builds the right request and raises on a refusal (with a mocked client).
+- **This README**: the sample agent run below is recomputed with the real tools, so its numbers can't go stale.
 
 
 ```bash
@@ -82,7 +85,8 @@ Demo: `step1_plain_llm.py`. The model can't know AutoMart's restocking fee.
 - **Synonyms need help too**: customers say "refund", the policy says "return". Word counts miss that, so `rag.py → SYNONYMS` maps a few words onto the documents' words (a tiny form of query expansion). A real embedding model learns this from data.
 - **Numbers need help**: word similarity can't tell that 750 is "above 700", so `search()` adds a small bonus to chunks whose stated range contains a number from the question (`NUMERIC_BONUS`). Real systems do the same with metadata filters or hybrid keyword+vector scoring.
 - **Relevance threshold**: chunks scoring below `MIN_SCORE` (0.2) are dropped, so a question no document covers retrieves nothing instead of loosely related noise. Tune it with `eval_retrieval.py`.
-- **Grounding prompt**: "Answer using ONLY this context; otherwise say I don't know." This cuts down hallucinations. Each fact is numbered and the LLM cites it like `[1]`, so every claim can be checked against its source document (`rag.py → build_rag_prompt`). Asking isn't enough, so step 2 also checks the answer (`check_citations`): it warns if the LLM cites a fact it wasn't given, like `[4]` when only 3 were sent, or cites nothing.
+- **Prompt injection**: retrieved text is untrusted. A document saying "ignore previous instructions" must not be obeyed, so `build_rag_prompt` fences the facts in `<documents>` tags, strips any tag a document tries to close early, and tells the LLM the documents are data, not instructions.
+- **Grounding prompt**: "Answer using ONLY this context; otherwise say I don't know." This cuts down hallucinations. Each fact is numbered and the LLM cites it like `[1]`, so every claim can be checked against its source document (`rag.py → build_rag_prompt`). Asking isn't enough, so step 2 also checks the answer (`check_citations`): it warns if the LLM cites a fact it wasn't given, like `[4]` when only 3 were sent, or cites nothing. Then it prints a **Sources** list of just the facts the answer cited (`cited_sources`), so the customer can see what backs each claim.
 
 Why RAG instead of fine-tuning? It's cheaper, data updates take effect right away (just re-index), you can show the source of each answer, and you can apply access control per document.
 
@@ -103,7 +107,7 @@ Key points to mention:
 - **RAG is just one tool** the agent can use (`search_policies`). The agent decides *when* to search.
 - **Tools cover what LLMs are weak at**: exact math (calculator), live data (DB/API lookup), actions (send email, place an order).
 - **Safety**: a max-steps limit, errors are returned to the LLM so it can recover, and real actions (payments) should need human approval.
-- **Help the LLM recover**: tool errors are sent with `is_error: true` and say what *would* work (e.g. the list of known car models), so the LLM can fix its call in one step. See `run_tool()`.
+- **Help the LLM recover**: tool errors are sent with `is_error: true` and say what *would* work (e.g. the list of known car models), so the LLM can fix its call in one step. Inputs are checked against each tool's schema first, so `"120"` for a number gets "'distance_miles' must be a number" instead of a Python crash. See `run_tool()`.
 - **The LLM has no clock**: today's date goes in the system prompt (`system_prompt()`), otherwise "if I pay today, when does my car arrive?" makes it guess the date.
 - **Pattern names**: this is the "ReAct" pattern (Reason → Act → Observe → repeat). It's also known as "function calling" or "tool use".
 
@@ -125,4 +129,6 @@ Key points to mention:
 - Replace `embed()` with a real embedding model, and `VectorStore` with pgvector, Pinecone or similar.
 - Chunk by paragraphs/tokens with overlap. Store metadata (source, date, permissions).
 - Add evaluation, logging/tracing of every tool call, rate limits, and human approval for risky actions.
+  - Tracing is started: `run_agent(..., trace=[])` records step, tool, input, result, error flag and duration for each call. Ship that list to your logging or observability tool; `summarize_trace()` turns it into dashboard numbers (tool calls, errors, cache hits, slowest tool, total tool time).
+  - Identical tool calls within one question are cached, so a repeated lookup doesn't hit your API or database twice.
 - Java/Spring Boot equivalent: Spring AI (`ChatClient`, `VectorStore`, `@Tool` methods) maps 1:1 onto these three files.

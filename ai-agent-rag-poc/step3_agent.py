@@ -24,8 +24,10 @@ Run:  python step3_agent.py "I want a Model 3 on a 60 month loan, credit score 7
 """
 
 import json
+import re
 import sys
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta
 
 from llm import call_claude, has_api_key, text_of
 from rag import VectorStore
@@ -75,18 +77,30 @@ def check_stock(model):
     return {"model": name, "in_stock": count, "available": count > 0}
 
 
+BRANDS = {"tesla": "model 3", "honda": "civic", "toyota": "camry", "ford": "mustang"}  # one model per brand here
+
+
 def match_model(model):
     """Find the known model name in what the LLM sent: trims spaces and accepts a brand
-    prefix ("Honda Civic"). Returns None unless exactly one known model matches."""
-    name = " ".join(model.lower().split())  # trim and collapse spaces
+    prefix ("Honda Civic"), other spellings ("Model-3", "model3") and a brand alone
+    ("How much is the Tesla?" -> "Tesla"). Returns None unless exactly one known model matches."""
+    name = re.sub(r"[-_.,]", " ", model.lower())  # "Model-3" -> "model 3"
+    name = re.sub(r"([a-z])(\d)", r"\1 \2", name)    # "model3" -> "model 3"
+    name = " ".join(name.split())                   # trim and collapse spaces
     if name in CAR_PRICES:
         return name
     matches = [known for known in CAR_PRICES if f" {known} " in f" {name} "]
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) == 1:
+        return matches[0]
+    # a brand on its own; "Honda Accord" is NOT a Civic, so only an exact brand name counts
+    return BRANDS.get(name) if not matches else None
 
 
 def unknown_model_error(model):
     return {"error": f"Unknown model '{model}'. Available models: {', '.join(sorted(CAR_PRICES))}"}
+
+
+LOAN_TERMS_MONTHS = (36, 48, 60, 72)  # same terms as knowledge_base/financing.txt
 
 
 def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
@@ -98,9 +112,53 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
         return {"error": "annual_rate_percent cannot be negative"}
     if months <= 0 or months != int(months):
         return {"error": "months must be a whole number greater than 0"}
+    if months not in LOAN_TERMS_MONTHS:
+        # without this, a 6000-month "loan" got a cheerful $150/month answer
+        terms = ", ".join(map(str, LOAN_TERMS_MONTHS))
+        return {"error": f"AutoMart offers loan terms of {terms} months only, not {months}"}
     r = annual_rate_percent / 100 / 12
-    payment = loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months
-    return {"monthly_payment_usd": round(payment, 2)}
+    exact = loan_amount * r * (1 + r) ** months / ((1 + r) ** months - 1) if r else loan_amount / months
+    payment = round(exact, 2)
+    # "How much interest will I pay in total?" is a common follow-up: do that math here too.
+    # Totals come from the exact payment, not the rounded one: 12000 at 0% over 36 months is
+    # 36 x 333.33 = 11999.88, which showed -$0.12 "interest". Like a real lender, the last
+    # payment absorbs the rounding (333.45 there), so the payments add up to the total.
+    total_paid = round(exact * months, 2)
+    return {
+        "monthly_payment_usd": payment,
+        "final_payment_usd": round(total_paid - payment * (months - 1), 2),
+        "total_paid_usd": total_paid,
+        "total_interest_usd": round(total_paid - loan_amount, 2),
+    }
+
+
+MIN_DOWN_PAYMENT_RATE = 0.10  # same rules as knowledge_base/financing.txt
+
+
+def get_loan_offer(credit_score, car_price):
+    """Rate, minimum down payment and largest loan for a customer, from financing.txt.
+
+    "Score 750, Model 3, minimum down payment" used to leave the LLM to read the rate from
+    a search result and work out 10% of the price itself; this does both exactly.
+    """
+    if not 300 <= credit_score <= 850:
+        return {"error": "credit_score must be between 300 and 850"}
+    if car_price <= 0:
+        return {"error": "car_price must be greater than 0"}
+    # "above 700" gets 6.5%; "between 600 and 700" (700 included) gets 9%
+    rate = 6.5 if credit_score > 700 else 9.0 if credit_score >= 600 else None
+    if rate is None:
+        return {"eligible": False,
+                "reason": "AutoMart's financing policy lists no rate for credit scores below 600; "
+                          "the customer should contact the store"}
+    down = round(car_price * MIN_DOWN_PAYMENT_RATE, 2)
+    return {
+        "eligible": True,
+        "annual_rate_percent": rate,
+        "min_down_payment_usd": down,
+        "max_loan_amount_usd": round(car_price - down, 2),
+        "loan_terms_months": list(LOAN_TERMS_MONTHS),
+    }
 
 
 FREE_DELIVERY_MILES = 50  # same numbers as knowledge_base/delivery.txt
@@ -132,14 +190,19 @@ def estimate_delivery_dates(payment_date):
     """Earliest and latest delivery date for a payment made on payment_date (YYYY-MM-DD).
     Date math across weekends is easy for code and easy for an LLM to get wrong."""
     try:
-        paid = date.fromisoformat(payment_date)
-    except (TypeError, ValueError):
-        return {"error": "payment_date must be a date like 2026-10-23"}
+        text = payment_date.strip()  # " 2026-10-23 " is still a fine date
+        # LLMs sometimes send a timestamp ("2026-10-23T14:30:00Z"); only its date part counts
+        paid = datetime.fromisoformat(text).date() if "T" in text else date.fromisoformat(text)
+    except (AttributeError, TypeError, ValueError):
+        return {"error": f"payment_date must be a date like 2026-10-23, got {payment_date!r}"}
     earliest, latest = (add_business_days(paid, n) for n in DELIVERY_BUSINESS_DAYS)
     return {
         "payment_date": paid.isoformat(),
         "earliest_delivery": f"{earliest.isoformat()} ({earliest:%A})",
         "latest_delivery": f"{latest.isoformat()} ({latest:%A})",
+        # delivery.txt: "Customers can also pick up the car from the store on the same day."
+        # Without this the LLM only knows about the 3-5 day wait and never offers the faster option.
+        "store_pickup": f"{paid.isoformat()} ({paid:%A}), the same day as payment",
     }
 
 
@@ -172,6 +235,7 @@ TOOL_FUNCTIONS = {
     "search_policies": search_policies,
     "get_car_price": get_car_price,
     "calculate_monthly_payment": calculate_monthly_payment,
+    "get_loan_offer": get_loan_offer,
     "calculate_delivery_cost": calculate_delivery_cost,
     "check_stock": check_stock,
     "estimate_delivery_dates": estimate_delivery_dates,
@@ -212,15 +276,29 @@ TOOLS = [
     },
     {
         "name": "calculate_monthly_payment",
-        "description": "Calculate the monthly loan payment.",
+        "description": "Calculate the monthly loan payment, the last payment (it absorbs cent rounding), and the total paid and total interest over the loan.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "loan_amount": {"type": "number"},
                 "annual_rate_percent": {"type": "number"},
-                "months": {"type": "integer"},
+                "months": {"type": "integer", "enum": list(LOAN_TERMS_MONTHS),
+                           "description": "Loan term; AutoMart offers 36, 48, 60 or 72 months"},
             },
             "required": ["loan_amount", "annual_rate_percent", "months"],
+        },
+    },
+    {
+        "name": "get_loan_offer",
+        "description": "Get the customer's loan offer from AutoMart's financing policy: interest rate for their "
+                       "credit score, minimum down payment, largest loan amount and the available terms.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "credit_score": {"type": "integer", "description": "300 to 850"},
+                "car_price": {"type": "number", "description": "In USD, e.g. from get_car_price"},
+            },
+            "required": ["credit_score", "car_price"],
         },
     },
     {
@@ -235,7 +313,7 @@ TOOLS = [
     {
         "name": "estimate_delivery_dates",
         "description": "Estimate the earliest and latest home delivery date (3 to 5 business days, weekends skipped) "
-                       "for a payment made on a given date.",
+                       "for a payment made on a given date, plus the same-day store pickup option.",
         "input_schema": {
             "type": "object",
             "properties": {"payment_date": {"type": "string", "description": "Payment date as YYYY-MM-DD"}},
@@ -276,15 +354,43 @@ def system_prompt(today=None):
 # ---------------------------------------------------------------
 
 
+JSON_TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool}
+
+
+def input_problems(name, tool_input):
+    """Check the LLM's tool input against that tool's input_schema in TOOLS.
+
+    LLMs sometimes send "120" instead of 120, or forget a field. Without this check the
+    tool crashes with "'<' not supported between instances of 'str' and 'int'", which
+    doesn't tell the LLM what to fix. Returns a list of plain-English problems ([] = OK).
+    """
+    schema = next(t["input_schema"] for t in TOOLS if t["name"] == name)
+    props = schema["properties"]
+    problems = [f"missing required input '{key}'" for key in schema.get("required", []) if key not in tool_input]
+    for key, value in tool_input.items():
+        if key not in props:
+            problems.append(f"unknown input '{key}' (expected: {', '.join(props)})")
+            continue
+        expected = props[key]["type"]
+        # in Python True is also an int, so a boolean is never accepted as a number
+        if not isinstance(value, JSON_TYPES[expected]) or (isinstance(value, bool) and expected != "boolean"):
+            problems.append(f"'{key}' must be a {expected}, got {type(value).__name__} {value!r}")
+    return problems
+
+
 def run_tool(name, tool_input):
     """Run one tool the LLM asked for. Returns (result, is_error).
 
     is_error=True tells the LLM the call failed so it can fix its input and retry.
-    That covers three cases: an unknown tool name, a tool that raised an exception,
-    and a tool that returned {"error": ...} (bad input, unknown car model, ...).
+    That covers four cases: an unknown tool name, input that doesn't match the tool's
+    schema, a tool that raised an exception, and a tool that returned {"error": ...}
+    (bad input, unknown car model, ...).
     """
     if name not in TOOL_FUNCTIONS:
         return f"Unknown tool '{name}'. Available tools: {', '.join(TOOL_FUNCTIONS)}", True
+    problems = input_problems(name, tool_input)
+    if problems:
+        return f"Invalid input for {name}: " + "; ".join(problems), True
     try:
         result = TOOL_FUNCTIONS[name](**tool_input)
     except Exception as e:
@@ -292,11 +398,35 @@ def run_tool(name, tool_input):
     return result, isinstance(result, dict) and "error" in result
 
 
-def run_agent(question, messages=None, max_steps=10):
-    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py)."""
+def summarize_trace(trace):
+    """Turn a run_agent trace into the numbers you'd put on a dashboard:
+    how many tool calls, how many failed, which tools, the slowest one, total tool time."""
+    slowest = max(trace, key=lambda t: t["ms"], default=None)
+    return {
+        "tool_calls": len(trace),
+        "errors": sum(t["is_error"] for t in trace),
+        "cache_hits": sum(t.get("cached", False) for t in trace),
+        "steps": max((t["step"] for t in trace), default=0),
+        "tools_used": sorted({t["tool"] for t in trace}),
+        "slowest_tool": slowest and {"tool": slowest["tool"], "ms": slowest["ms"]},
+        "total_tool_ms": round(sum(t["ms"] for t in trace), 2),
+    }
+
+
+def run_agent(question, messages=None, max_steps=10, trace=None):
+    """messages = the conversation so far. Pass the same list again to keep memory (see step4_chat.py).
+
+    trace = optional list; every tool call is appended to it as a dict (step, tool, input,
+    result, is_error, ms, cached). This is "tracing": in production you'd send it to a log or
+    observability tool to see why an agent answered the way it did and where time went.
+    """
     if messages is None:
         messages = []
     messages.append({"role": "user", "content": question})
+    # LLMs often repeat an identical call (price lookup again after a stock check). Our tools
+    # are pure lookups/calculations, so reuse the first answer: in production that saves
+    # real API/database calls and latency. One cache per question, so data is never stale.
+    cache = {}
 
     for step in range(1, max_steps + 1):
         response = call_claude(messages, system=system_prompt(), tools=TOOLS)
@@ -312,7 +442,22 @@ def run_agent(question, messages=None, max_steps=10):
             if block.type != "tool_use":
                 continue
             print(f"[step {step}] LLM calls {block.name}({json.dumps(block.input)})")
-            result, is_error = run_tool(block.name, block.input)
+            started = time.perf_counter()
+            key = (block.name, json.dumps(block.input, sort_keys=True))
+            cached = key in cache
+            if not cached:
+                cache[key] = run_tool(block.name, block.input)
+            result, is_error = cache[key]
+            if trace is not None:
+                trace.append({
+                    "step": step,
+                    "tool": block.name,
+                    "input": block.input,
+                    "result": result,
+                    "is_error": is_error,
+                    "ms": round((time.perf_counter() - started) * 1000, 2),
+                    "cached": cached,
+                })
             print(f"         result -> {json.dumps(result)}")
             tool_results.append({
                 "type": "tool_result",
@@ -337,6 +482,7 @@ if __name__ == "__main__":
         print("search_policies('interest rate credit score') ->", search_policies("interest rate credit score"))
         print("get_car_price('Model 3') ->", get_car_price("Model 3"))
         print("check_stock('Toyota Camry') ->", check_stock("Toyota Camry"))
+        print("get_loan_offer(750, 42000) ->", get_loan_offer(750, 42000))
         print("calculate_monthly_payment(37800, 6.5, 60) ->", calculate_monthly_payment(37800, 6.5, 60))
         print("calculate_delivery_cost(80) ->", calculate_delivery_cost(80))
         print("estimate_delivery_dates('2026-10-23') ->", estimate_delivery_dates("2026-10-23"))
@@ -344,4 +490,6 @@ if __name__ == "__main__":
         print("\nWith a key, the LLM decides by itself which of these to call and in what order.")
         sys.exit()
 
-    print("\nFINAL ANSWER:\n" + run_agent(question))
+    trace = []
+    print("\nFINAL ANSWER:\n" + run_agent(question, trace=trace))
+    print("\nTRACE SUMMARY:", json.dumps(summarize_trace(trace)))
