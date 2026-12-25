@@ -6,7 +6,7 @@ A small proof of concept that builds AI up in **4 steps**, one file each. It has
 |------|------|---------|----------------------|
 | 1 | `step1_plain_llm.py` | **LLM** | Text in → text out. Smart, but knows nothing about *your* data. |
 | 2 | `step2_rag.py` | **RAG** | Search your documents first, put the relevant facts in the prompt, then ask the LLM. |
-| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, price and stock lookups, loan (monthly payment and total interest) and delivery calculators, a delivery date estimator (with same-day store pickup), a return eligibility check) in a **loop** until i
+| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, price and stock lookups, a loan offer (rate for a credit score, minimum down payment), loan (monthly payment and total interest) and delivery calculators, a delivery date estimator (with same-day store pickup), a return eligibility check) in a **loop** until i
 | 4 | `step4_chat.py` | **Memory** | LLMs forget everything between calls. Chat "memory" is just sending the whole conversation again each turn (trimmed to the last 10 questions to cap cost). |
 Supporting files: `llm.py` (the only code that calls Claude), `rag.py` (chunking, embeddings, similarity search, relevance threshold), `knowledge_base/*.txt` (the "private" company documents), `eval_retrieval.py` (measures search quality), `test_poc.py` (tests, no API key needed).
 
@@ -27,7 +27,7 @@ Run the tests (no API key needed). They swap in a fake LLM where one is needed a
 
 - **Retrieval**: each sample question retrieves the right document; synonyms, numeric ranges and the relevance threshold work; and the eval scores (hit@1, recall@3, synonym recall, coverage) don't get worse.
 - **Prompt safety**: retrieved facts are numbered and fenced in `<documents>`, a document can't break out of the fence, and the citation check catches made-up or missing citations.
-- **Tools**: price, stock, loan, delivery cost and dates, return eligibility and policy search return correct values and reject bad input, and every tool's JSON schema matches its Python function.
+- **Tools**: price, stock, loan offer, loan, delivery cost and dates, return eligibility and policy search return correct values and reject bad input, and every tool's JSON schema matches its Python function.
 - **Agent loop**: tool errors are flagged, the step limit holds, today's date is sent, identical calls are cached, and every call is traced.
 - **Chat memory**: history is resent, and long chats are trimmed without splitting a tool call from its result.
 - **LLM wrapper**: `llm.py` builds the right request and raises on a refusal (with a mocked client).

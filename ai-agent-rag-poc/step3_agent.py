@@ -132,6 +132,35 @@ def calculate_monthly_payment(loan_amount, annual_rate_percent, months):
     }
 
 
+MIN_DOWN_PAYMENT_RATE = 0.10  # same rules as knowledge_base/financing.txt
+
+
+def get_loan_offer(credit_score, car_price):
+    """Rate, minimum down payment and largest loan for a customer, from financing.txt.
+
+    "Score 750, Model 3, minimum down payment" used to leave the LLM to read the rate from
+    a search result and work out 10% of the price itself; this does both exactly.
+    """
+    if not 300 <= credit_score <= 850:
+        return {"error": "credit_score must be between 300 and 850"}
+    if car_price <= 0:
+        return {"error": "car_price must be greater than 0"}
+    # "above 700" gets 6.5%; "between 600 and 700" (700 included) gets 9%
+    rate = 6.5 if credit_score > 700 else 9.0 if credit_score >= 600 else None
+    if rate is None:
+        return {"eligible": False,
+                "reason": "AutoMart's financing policy lists no rate for credit scores below 600; "
+                          "the customer should contact the store"}
+    down = round(car_price * MIN_DOWN_PAYMENT_RATE, 2)
+    return {
+        "eligible": True,
+        "annual_rate_percent": rate,
+        "min_down_payment_usd": down,
+        "max_loan_amount_usd": round(car_price - down, 2),
+        "loan_terms_months": list(LOAN_TERMS_MONTHS),
+    }
+
+
 FREE_DELIVERY_MILES = 50  # same numbers as knowledge_base/delivery.txt
 COST_PER_EXTRA_MILE = 2
 
@@ -206,6 +235,7 @@ TOOL_FUNCTIONS = {
     "search_policies": search_policies,
     "get_car_price": get_car_price,
     "calculate_monthly_payment": calculate_monthly_payment,
+    "get_loan_offer": get_loan_offer,
     "calculate_delivery_cost": calculate_delivery_cost,
     "check_stock": check_stock,
     "estimate_delivery_dates": estimate_delivery_dates,
@@ -256,6 +286,19 @@ TOOLS = [
                            "description": "Loan term; AutoMart offers 36, 48, 60 or 72 months"},
             },
             "required": ["loan_amount", "annual_rate_percent", "months"],
+        },
+    },
+    {
+        "name": "get_loan_offer",
+        "description": "Get the customer's loan offer from AutoMart's financing policy: interest rate for their "
+                       "credit score, minimum down payment, largest loan amount and the available terms.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "credit_score": {"type": "integer", "description": "300 to 850"},
+                "car_price": {"type": "number", "description": "In USD, e.g. from get_car_price"},
+            },
+            "required": ["credit_score", "car_price"],
         },
     },
     {
@@ -439,6 +482,7 @@ if __name__ == "__main__":
         print("search_policies('interest rate credit score') ->", search_policies("interest rate credit score"))
         print("get_car_price('Model 3') ->", get_car_price("Model 3"))
         print("check_stock('Toyota Camry') ->", check_stock("Toyota Camry"))
+        print("get_loan_offer(750, 42000) ->", get_loan_offer(750, 42000))
         print("calculate_monthly_payment(37800, 6.5, 60) ->", calculate_monthly_payment(37800, 6.5, 60))
         print("calculate_delivery_cost(80) ->", calculate_delivery_cost(80))
         print("estimate_delivery_dates('2026-10-23') ->", estimate_delivery_dates("2026-10-23"))

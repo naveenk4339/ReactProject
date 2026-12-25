@@ -297,6 +297,27 @@ class TestAgentTools(unittest.TestCase):
                 self.assertAlmostEqual(paid, r["total_paid_usd"], places=2)  # the payments add up
                 self.assertGreaterEqual(r["total_interest_usd"], 0)
 
+    def test_loan_offer_for_a_good_credit_score(self):
+        # the README example: score 750, Model 3 at $42,000
+        self.assertEqual(step3_agent.get_loan_offer(750, 42000), {
+            "eligible": True, "annual_rate_percent": 6.5, "min_down_payment_usd": 4200.0,
+            "max_loan_amount_usd": 37800.0, "loan_terms_months": [36, 48, 60, 72]})
+
+    def test_loan_offer_rate_bands(self):
+        offer = step3_agent.get_loan_offer
+        self.assertEqual(offer(701, 26000)["annual_rate_percent"], 6.5)
+        self.assertEqual(offer(700, 26000)["annual_rate_percent"], 9.0)  # "between 600 and 700"
+        self.assertEqual(offer(600, 26000)["annual_rate_percent"], 9.0)
+        self.assertFalse(offer(599, 26000)["eligible"])
+        for args in [(900, 26000), (250, 26000), (750, 0)]:
+            with self.subTest(args=args):
+                self.assertIn("error", offer(*args))
+        # the policy text and the tool must not drift apart
+        policy = (Path(__file__).parent / "knowledge_base" / "financing.txt").read_text()
+        for rule in ["6.5 percent per year for customers with a credit score above 700",
+                     "between 600 and 700 get a rate of 9 percent", "down payment of 10 percent"]:
+            self.assertIn(rule, policy)
+
     def test_monthly_payment_only_offers_automart_loan_terms(self):
         # financing.txt: "Loan terms of 36, 48, 60 or 72 months are available."
         for months in (36, 48, 60, 72):
