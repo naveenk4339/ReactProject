@@ -231,6 +231,36 @@ def check_return_eligibility(days_since_delivery, miles_driven, bought_on_cleara
     return result
 
 
+NEW_WARRANTY_DAYS, NEW_WARRANTY_MILES = 3 * 365, 36000  # same rules as knowledge_base/warranty.txt
+USED_WARRANTY_DAYS = 90
+WARRANTY_EXCLUSIONS = ["tires", "brake pads", "wiper blades", "damage from accidents"]
+
+
+def check_warranty(new_car, days_since_purchase, miles_driven):
+    """Is the car still under warranty? New: 3 years or 36,000 miles, whichever comes first
+    (bumper-to-bumper). Used: 90 days, engine and transmission only. "Whichever comes first"
+    is a two-condition rule that is easy for code and easy for an LLM to get wrong."""
+    if days_since_purchase < 0 or miles_driven < 0:
+        return {"error": "days_since_purchase and miles_driven cannot be negative"}
+    if new_car:
+        days_left = NEW_WARRANTY_DAYS - days_since_purchase
+        miles_left = NEW_WARRANTY_MILES - miles_driven
+        result = {"covered": days_left > 0 and miles_left > 0, "coverage": "bumper-to-bumper"}
+        if result["covered"]:
+            result.update(days_left=days_left, miles_left=miles_left)
+        else:
+            result["ended_because"] = "time limit (3 years) reached" if days_left <= 0 else "36,000 mile limit reached"
+    else:
+        days_left = USED_WARRANTY_DAYS - days_since_purchase
+        result = {"covered": days_left > 0, "coverage": "powertrain (engine and transmission)"}
+        if result["covered"]:
+            result["days_left"] = days_left
+        else:
+            result["ended_because"] = "90 day limit reached"
+    result["not_covered"] = WARRANTY_EXCLUSIONS
+    return result
+
+
 TOOL_FUNCTIONS = {
     "search_policies": search_policies,
     "get_car_price": get_car_price,
@@ -240,6 +270,7 @@ TOOL_FUNCTIONS = {
     "check_stock": check_stock,
     "estimate_delivery_dates": estimate_delivery_dates,
     "check_return_eligibility": check_return_eligibility,
+    "check_warranty": check_warranty,
 }
 
 # ---------------------------------------------------------------
@@ -333,6 +364,20 @@ TOOLS = [
                 "car_price": {"type": "number", "description": "Optional, in USD, to compute the restocking fee"},
             },
             "required": ["days_since_delivery", "miles_driven", "bought_on_clearance"],
+        },
+    },
+    {
+        "name": "check_warranty",
+        "description": "Check whether a car is still under AutoMart's warranty (new: 3 years or 36,000 miles, "
+                       "whichever comes first; used: 90 days powertrain), what it covers and what is left.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "new_car": {"type": "boolean", "description": "true if bought new, false if used"},
+                "days_since_purchase": {"type": "integer"},
+                "miles_driven": {"type": "number", "description": "Miles driven since purchase"},
+            },
+            "required": ["new_car", "days_since_purchase", "miles_driven"],
         },
     }
 ]
@@ -487,6 +532,7 @@ if __name__ == "__main__":
         print("calculate_delivery_cost(80) ->", calculate_delivery_cost(80))
         print("estimate_delivery_dates('2026-10-23') ->", estimate_delivery_dates("2026-10-23"))
         print("check_return_eligibility(5, 120, False, 42000) ->", check_return_eligibility(5, 120, False, 42000))
+        print("check_warranty(True, 400, 38000) ->", check_warranty(True, 400, 38000))
         print("\nWith a key, the LLM decides by itself which of these to call and in what order.")
         sys.exit()
 

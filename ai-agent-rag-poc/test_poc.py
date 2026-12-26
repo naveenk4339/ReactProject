@@ -365,6 +365,28 @@ class TestAgentTools(unittest.TestCase):
         self.assertEqual(result["earliest_delivery"], "2026-10-28 (Wednesday)")
         self.assertEqual(result["latest_delivery"], "2026-10-30 (Friday)")
 
+    def test_warranty_whichever_comes_first(self):
+        warranty = step3_agent.check_warranty
+        self.assertEqual(warranty(True, 400, 20000)["miles_left"], 16000)
+        self.assertEqual(warranty(True, 400, 20000)["days_left"], 695)
+        # only 400 days old, but past 36,000 miles: the mileage limit came first
+        ended = warranty(True, 400, 38000)
+        self.assertFalse(ended["covered"])
+        self.assertEqual(ended["ended_because"], "36,000 mile limit reached")
+        self.assertEqual(warranty(True, 1095, 10000)["ended_because"], "time limit (3 years) reached")
+
+    def test_used_car_warranty_is_90_days_powertrain(self):
+        used = step3_agent.check_warranty(False, 30, 50000)  # miles don't matter for used cars
+        self.assertEqual((used["covered"], used["days_left"]), (True, 60))
+        self.assertIn("powertrain", used["coverage"])
+        self.assertFalse(step3_agent.check_warranty(False, 90, 100)["covered"])
+        self.assertIn("tires", used["not_covered"])
+        self.assertIn("error", step3_agent.check_warranty(True, -1, 0))
+        # the policy text and the tool must not drift apart
+        policy = (Path(__file__).parent / "knowledge_base" / "warranty.txt").read_text()
+        for rule in ["3 year or 36,000 mile", "90 day powertrain", "tires, brake pads, wiper blades or damage from accidents"]:
+            self.assertIn(rule, policy)
+
     def test_delivery_dates_offer_same_day_store_pickup(self):
         self.assertEqual(estimate_delivery_dates("2026-10-23")["store_pickup"], "2026-10-23 (Friday), the same day as payment")
         # the policy text and the tool must not drift apart
