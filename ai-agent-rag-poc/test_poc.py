@@ -589,6 +589,12 @@ class TestReadmeExample(unittest.TestCase):
         claimed = int(re.search(r"about ([\d,]+) lines of Python", self.README).group(1).replace(",", ""))
         self.assertLess(abs(lines - claimed) / claimed, 0.25, f"README says ~{claimed} lines, code has {lines}")
 
+    def test_readme_lists_every_agent_tool(self):
+        # a new tool that isn't in the README's tool table fails here
+        table = self.README.split("#### The agent's tools", 1)[1]
+        for tool in step3_agent.TOOLS:
+            self.assertIn(f"| `{tool['name']}` |", table, f"{tool['name']} is missing from the README tool table")
+
     def test_return_rules_in_readme_match_the_policy(self):
         returns = " ".join(r["text"] for r in search_policies("return policy")["results"])
         for fact in ("within 7 days", "less than 300 miles", "2 percent"):

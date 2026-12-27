@@ -1,12 +1,12 @@
 # AI POC: LLM → RAG → Agent (AutoMart car shop)
 
-A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,500 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
+A small proof of concept that builds AI up in **4 steps**, one file each. It has about 1,800 lines of Python (mostly comments and tests) and only needs the `anthropic` package. RAG is written from scratch so you can see each step and explain it in an interview.
 
 | Step | File | Concept | One-line explanation |
 |------|------|---------|----------------------|
 | 1 | `step1_plain_llm.py` | **LLM** | Text in → text out. Smart, but knows nothing about *your* data. |
 | 2 | `step2_rag.py` | **RAG** | Search your documents first, put the relevant facts in the prompt, then ask the LLM. |
-| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, price and stock lookups, a loan offer (rate for a credit score, minimum down payment), loan (monthly payment and total interest) and delivery calculators, a delivery date estimator (with same-day store pickup), a return eligibility check, a warranty check) in a **loop** until i
+| 3 | `step3_agent.py` | **Agent** | The LLM picks **tools** to call (RAG search, lookups and calculators: see [the tool list](#the-agents-tools)) in a **loop** until i
 | 4 | `step4_chat.py` | **Memory** | LLMs forget everything between calls. Chat "memory" is just sending the whole conversation again each turn (trimmed to the last 10 questions to cap cost). |
 Supporting files: `llm.py` (the only code that calls Claude), `rag.py` (chunking, embeddings, similarity search, relevance threshold), `knowledge_base/*.txt` (the "private" company documents), `eval_retrieval.py` (measures search quality), `test_poc.py` (tests, no API key needed).
 
@@ -102,6 +102,22 @@ while True:
 ```
 
 See `run_agent()` in `step3_agent.py`. The whole loop is about 25 lines.
+
+#### The agent's tools
+
+Prices and stock are a pretend database; the policy rules are the ones in `knowledge_base/*.txt`, and a test fails if a tool is missing from this table.
+
+| Tool | What it answers |
+|------|-----------------|
+| `search_policies` | RAG search over the policy documents; says so when nothing matches |
+| `get_car_price` | Price of a model ("Model 3", "Tesla", "model-3" all work) |
+| `check_stock` | How many of a model are on the lot |
+| `get_loan_offer` | Rate for a credit score, 10% minimum down payment, largest loan |
+| `calculate_monthly_payment` | Monthly and final payment, total paid and interest (36/48/60/72 months only) |
+| `calculate_delivery_cost` | Free within 50 miles, then $2 per extra mile |
+| `estimate_delivery_dates` | 3 to 5 business days (weekends skipped), or same-day store pickup |
+| `check_return_eligibility` | 7 days, under 300 miles, not clearance; the 2% restocking fee |
+| `check_warranty` | New: 3 years or 36,000 miles, whichever comes first; used: 90 days powertrain |
 
 Key points to mention:
 - **RAG is just one tool** the agent can use (`search_policies`). The agent decides *when* to search.
