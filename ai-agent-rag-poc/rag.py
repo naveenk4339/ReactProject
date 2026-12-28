@@ -61,6 +61,9 @@ SYNONYMS = {
     "refund": "return",
     "guarantee": "warranty",
     "ship": "delivery", "shipping": "delivery",
+    # the stemmer only drops a trailing "s", so "covered" never met the warranty's "cover"
+    # and "Are tires covered?" found nothing
+    "covered": "cover", "covering": "cover",
 }
 
 

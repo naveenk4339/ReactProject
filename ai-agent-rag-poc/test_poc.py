@@ -49,6 +49,7 @@ class TestEmbeddings(unittest.TestCase):
     def test_synonyms_map_onto_document_words(self):
         self.assertEqual(embed("refund"), embed("return"))
         self.assertEqual(embed("financing"), embed("loan"))
+        self.assertEqual(embed("covered"), embed("cover"))  # "Are tires covered?" found nothing before
 
     def test_stemming_keeps_words_ending_in_ss(self):
         # rstrip("s") used to turn "glass" -> "gla" and "less" -> "le"
