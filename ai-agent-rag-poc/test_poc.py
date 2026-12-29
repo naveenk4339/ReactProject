@@ -50,6 +50,7 @@ class TestEmbeddings(unittest.TestCase):
         self.assertEqual(embed("refund"), embed("return"))
         self.assertEqual(embed("financing"), embed("loan"))
         self.assertEqual(embed("covered"), embed("cover"))  # "Are tires covered?" found nothing before
+        self.assertEqual(embed("arrives"), embed("delivery"))  # so did "When will my car arrive?"
 
     def test_stemming_keeps_words_ending_in_ss(self):
         # rstrip("s") used to turn "glass" -> "gla" and "less" -> "le"

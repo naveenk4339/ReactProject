@@ -64,6 +64,8 @@ SYNONYMS = {
     # the stemmer only drops a trailing "s", so "covered" never met the warranty's "cover"
     # and "Are tires covered?" found nothing
     "covered": "cover", "covering": "cover",
+    # "When will my car arrive?" shared no word with "Delivery usually takes 3 to 5 business days"
+    "arrive": "delivery", "arrives": "delivery", "arrival": "delivery",
 }
 
 
