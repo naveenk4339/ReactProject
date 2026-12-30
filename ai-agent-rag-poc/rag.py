@@ -66,6 +66,9 @@ SYNONYMS = {
     "covered": "cover", "covering": "cover",
     # "When will my car arrive?" shared no word with "Delivery usually takes 3 to 5 business days"
     "arrive": "delivery", "arrives": "delivery", "arrival": "delivery",
+    # "Can I send the car back after a week?" found nothing: the policy says "return" and "7 days".
+    # Only singular "week" -> 7 ("2 weeks" is 14, so "weeks" is left alone).
+    "back": "return", "week": "7",
 }
 
 

@@ -10,6 +10,7 @@ Run:  python -m unittest test_poc.py -v
 """
 
 import inspect
+from collections import Counter
 import math
 import re
 import unittest
@@ -51,6 +52,8 @@ class TestEmbeddings(unittest.TestCase):
         self.assertEqual(embed("financing"), embed("loan"))
         self.assertEqual(embed("covered"), embed("cover"))  # "Are tires covered?" found nothing before
         self.assertEqual(embed("arrives"), embed("delivery"))  # so did "When will my car arrive?"
+        self.assertEqual(embed("send it back after a week"), embed("send it return after a 7"))
+        self.assertEqual(embed("2 weeks"), Counter({"2": 1, "week": 1}))  # only "a week" means 7 days
 
     def test_stemming_keeps_words_ending_in_ss(self):
         # rstrip("s") used to turn "glass" -> "gla" and "less" -> "le"
