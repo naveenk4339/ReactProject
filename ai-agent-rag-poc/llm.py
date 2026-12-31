@@ -11,6 +11,7 @@ import os
 import anthropic
 
 MODEL = "claude-opus-5-5"
+MAX_TOKENS = 16000  # the most Claude may write in one reply
 
 
 def has_api_key() -> bool:
@@ -27,7 +28,7 @@ def call_claude(messages, system=None, tools=None):
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
     kwargs = {
         "model": MODEL,
-        "max_tokens": 16000,
+        "max_tokens": MAX_TOKENS,
         "messages": messages,
         # If a safety filter declines, let the API retry on a fallback model.
         "betas": ["server-side-fallback-2026-07-01"],
@@ -41,6 +42,11 @@ def call_claude(messages, system=None, tools=None):
     response = client.beta.messages.create(**kwargs)
     if response.stop_reason == "refusal":
         raise RuntimeError("Claude declined this request.")
+    if response.stop_reason == "max_tokens":
+        # The reply was cut off. Returning it would show a half answer as if it were complete,
+        # and the agent loop would treat a cut-off tool call as its final answer.
+        raise RuntimeError(f"Claude's reply was cut off at max_tokens={MAX_TOKENS}; "
+                           "ask a shorter question or raise MAX_TOKENS in llm.py.")
     return response
 
 

@@ -714,6 +714,12 @@ class TestLLMWrapper(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.call_with_fake_client(stop_reason="refusal")
 
+    def test_cut_off_reply_raises_instead_of_looking_complete(self):
+        with self.assertRaisesRegex(RuntimeError, "cut off at max_tokens=16000"):
+            self.call_with_fake_client(stop_reason="max_tokens")
+        _, sent = self.call_with_fake_client()
+        self.assertEqual(sent["max_tokens"], llm.MAX_TOKENS)
+
     def test_text_of_ignores_tool_call_blocks(self):
         response = SimpleNamespace(content=[
             SimpleNamespace(type="text", text="Price: "),

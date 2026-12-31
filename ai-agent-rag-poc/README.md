@@ -30,7 +30,7 @@ Run the tests (no API key needed). They swap in a fake LLM where one is needed a
 - **Tools**: price, stock, loan offer, loan, delivery cost and dates, return eligibility, warranty and policy search return correct values and reject bad input, and every tool's JSON schema matches its Python function.
 - **Agent loop**: tool errors are flagged, the step limit holds, today's date is sent, identical calls are cached, and every call is traced.
 - **Chat memory**: history is resent, and long chats are trimmed without splitting a tool call from its result.
-- **LLM wrapper**: `llm.py` builds the right request and raises on a refusal (with a mocked client).
+- **LLM wrapper**: `llm.py` builds the right request and raises on a refusal or a reply cut off at `max_tokens` (with a mocked client).
 - **This README**: the sample agent run below is recomputed with the real tools, so its numbers can't go stale.
 
 
