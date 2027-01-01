@@ -22,7 +22,7 @@ from unittest import mock
 import llm
 import step3_agent
 from eval_retrieval import evaluate
-from step4_chat import trim_history
+from step4_chat import ask, trim_history
 from rag import VectorStore, build_rag_prompt, check_citations, cited_sources, cosine_similarity, embed, numbers_in, numeric_ranges
 from step3_agent import (
     calculate_delivery_cost,
@@ -446,6 +446,31 @@ class TestChatMemory(unittest.TestCase):
         self.assertEqual(sent, [1, 3])  # 2nd call also sees the 1st question and answer
         self.assertEqual(history[0]["content"], "Price of a Civic?")
         self.assertEqual(len(history), 4)  # user, assistant, user, assistant
+
+
+    def test_a_failed_turn_is_undone_and_the_chat_goes_on(self):
+        replies = [
+            SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="$26,000")]),
+            # 2nd question: a tool call, then the LLM call fails (e.g. reply cut off at max_tokens)
+            SimpleNamespace(stop_reason="tool_use", content=[SimpleNamespace(
+                type="tool_use", id="t1", name="get_car_price", input={"model": "Camry"})]),
+            RuntimeError("Claude's reply was cut off"),
+        ]
+
+        def fake_llm(messages, system=None, tools=None):
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        history = []
+        with mock.patch.object(step3_agent, "call_claude", fake_llm):
+            self.assertEqual(ask("Price of a Civic?", history), "$26,000")
+            answer = ask("And a Camry?", history)
+        self.assertIn("Sorry, that didn't work (Claude's reply was cut off)", answer)
+        # the half-finished 2nd turn (question + dangling tool call) is gone; the 1st turn stays
+        self.assertEqual([m["role"] for m in history], ["user", "assistant"])
+        self.assertEqual(history[0]["content"], "Price of a Civic?")
 
 
 class TestTrimHistory(unittest.TestCase):

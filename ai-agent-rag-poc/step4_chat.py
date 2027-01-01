@@ -36,6 +36,22 @@ def trim_history(messages, max_turns=MAX_TURNS):
     return messages[starts[-max_turns]:]
 
 
+def ask(question, history):
+    """One chat turn. If the call fails (refusal, reply cut off, network error), undo the turn.
+
+    run_agent appends the question (and any tool calls) to history as it goes. Left there after
+    a failure, a half-finished turn breaks every later request: the API rejects a tool call with
+    no result, and two user messages in a row. So we roll history back and let the chat go on.
+    """
+    history[:] = trim_history(history, MAX_TURNS - 1)  # leave room for this question
+    before = len(history)
+    try:
+        return run_agent(question, messages=history)
+    except Exception as e:  # noqa: BLE001 - any failure ends this turn, not the whole chat
+        del history[before:]
+        return f"Sorry, that didn't work ({e}). Please try again."
+
+
 if __name__ == "__main__":
     if not has_api_key():
         print("(No ANTHROPIC_API_KEY set - chat needs the LLM. Try:  python -m unittest test_poc.py -v")
@@ -48,7 +64,6 @@ if __name__ == "__main__":
         question = input("You: ").strip()
         if question.lower() in {"quit", "exit", ""}:
             break
-        history[:] = trim_history(history, MAX_TURNS - 1)  # leave room for this question
-        answer = run_agent(question, messages=history)
+        answer = ask(question, history)
         print(f"\nAssistant: {answer}")
         print(f"(memory: {len(history)} messages will be sent with your next question)\n")
