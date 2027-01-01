@@ -51,6 +51,12 @@ SYNONYM_SET = [
     ("Can I get a refund?", "return a car within 7 days"),
     ("Do you ship cars to my house?", "Free home delivery"),
     ("What does the guarantee cover?", "does not cover tires"),
+    ("Are tires covered?", "does not cover tires"),  # "covered" -> "cover"
+    ("Is accident damage covered by the warranty?", "damage from accidents"),
+    ("What is covered on a used car?", "90 day powertrain warranty"),
+    ("When will my car arrive?", "3 to 5 business days"),  # "arrive" -> "delivery"
+    ("What is the arrival time for my car?", "3 to 5 business days"),
+    ("Can I send the car back after a week?", "return a car within 7 days"),  # "back", "week"
 ]
 
 # Questions none of our documents answer: search() should return nothing
